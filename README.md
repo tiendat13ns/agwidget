@@ -45,4 +45,4 @@ This builds `app\widgets.exe` and starts it. Add `-Clean` to delete the temporar
 
 ## License
 
-No license has been chosen yet.
+agwidget is released under the [MIT License](LICENSE).

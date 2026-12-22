@@ -111,7 +111,7 @@ Open question, needs research before any promise. Rules: no scraping and no read
 ## Phase 3: release
 
 - [ ] Rename the app from `widgets` to `agwidget`, including the exe, tray, data folder, autostart entry and stored token. Move existing data over.
-- [ ] Choose a license.
+- [x] Choose a license (MIT).
 - [ ] NSIS installer that also installs WebView2 when it is missing.
 - [ ] Update notice that the user clicks to install, as in agnote.
 - [ ] Vietnamese and English interface.
