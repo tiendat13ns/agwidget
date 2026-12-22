@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<link rel="stylesheet" href="settings.css">
+<body>
+  <nav role="tablist">
+    <button role="tab" id="t-widgets" aria-controls="widgets" aria-selected="true">Widgets</button>
+    <button role="tab" id="t-appearance" aria-controls="appearance" aria-selected="false" tabindex="-1">Appearance</button>
+    <button role="tab" id="t-account" aria-controls="account" aria-selected="false" tabindex="-1">Accounts</button>
+  </nav>
+
+  <div role="tabpanel" id="widgets" aria-labelledby="t-widgets">
+    <section>
+      <h2>Size and visibility</h2>
+      <div class="row widget"><span>Claude</span><input type="range" data-size="claude" min="0.8" max="1.6" step="0.05" aria-label="Claude size"><output></output><input type="checkbox" role="switch" data-widget="claude" aria-label="Show Claude"></div>
+      <div class="row widget"><span>GitHub</span><input type="range" data-size="github" min="0.8" max="1.6" step="0.05" aria-label="GitHub size"><output></output><input type="checkbox" role="switch" data-widget="github" aria-label="Show GitHub"></div>
+      <div class="row widget"><span>GitLab</span><input type="range" data-size="gitlab" min="0.8" max="1.6" step="0.05" aria-label="GitLab size"><output></output><input type="checkbox" role="switch" data-widget="gitlab" aria-label="Show GitLab"></div>
+      <div class="row widget"><span>Clock</span><input type="range" data-size="clock" min="0.8" max="1.6" step="0.05" aria-label="Clock size"><output></output><input type="checkbox" role="switch" data-widget="clock" aria-label="Show Clock"></div>
+      <div class="row widget"><span>Battery</span><input type="range" data-size="battery" min="0.8" max="1.6" step="0.05" aria-label="Battery size"><output></output><input type="checkbox" role="switch" data-widget="battery" aria-label="Show Battery"></div>
+    </section>
+    <section>
+      <h2>General</h2>
+      <label class="row">Start with Windows<input type="checkbox" role="switch" id="autostart"></label>
+      <div class="row buttons"><button type="button" id="refresh">Refresh now</button><button type="button" id="reset">Reset sizes and positions</button></div>
+    </section>
+  </div>
+
+  <div role="tabpanel" id="appearance" aria-labelledby="t-appearance" hidden>
+    <div id="stage" aria-hidden="true">
+      <div id="mock">
+        <strong>Preview</strong>
+        <div class="mockrow">
+          <svg viewBox="0 0 68 68"><circle cx="34" cy="34" r="30"/><circle class="val" cx="34" cy="34" r="30" transform="rotate(-90 34 34)" stroke-dasharray="188.5" stroke-dashoffset="68"/><text x="34" y="35">64%</text></svg>
+          <div class="cells" data-c="github"></div><div class="cells" data-c="gitlab"></div>
+        </div>
+        <span>Today <b>7</b></span>
+      </div>
+    </div>
+    <section>
+      <h2>Colors</h2>
+      <div id="palettes"></div>
+      <div class="each">
+        <label><input type="color" data-color="claude">Claude</label>
+        <label><input type="color" data-color="github">GitHub</label>
+        <label><input type="color" data-color="gitlab">GitLab</label>
+        <label><input type="color" data-color="clock">Clock</label>
+        <label><input type="color" data-color="battery">Battery</label>
+      </div>
+      <div class="row">Theme
+        <span class="seg" role="radiogroup" aria-label="Theme">
+          <label><input type="radio" name="theme" value="auto">Auto</label>
+          <label><input type="radio" name="theme" value="light">Light</label>
+          <label><input type="radio" name="theme" value="dark">Dark</label>
+        </span>
+      </div>
+      <div class="row">Background <span class="swatches"><button type="button" class="link" id="tintAuto" hidden>Use theme</button><input type="color" id="tint" aria-label="Background color"></span></div>
+    </section>
+    <section>
+      <h2>Glass</h2>
+      <label class="row">Opacity<input type="range" data-look="opacity" min="0" max="100" step="2"><output></output></label>
+      <label class="row">Blur<input type="range" data-look="blur" min="0" max="40" step="2"><output></output></label>
+      <label class="row">Corners<input type="range" data-look="radius" min="0" max="40" step="1"><output></output></label>
+      <div class="row buttons"><button type="button" id="lookReset">Restore defaults</button></div>
+    </section>
+  </div>
+
+  <div role="tabpanel" id="account" aria-labelledby="t-account" hidden>
+    <form id="accounts" autocomplete="off" novalidate>
+      <h2>Accounts</h2>
+      <label class="row">GitHub username<input name="github_user" spellcheck="false"></label>
+      <label class="row">GitLab address<input name="gitlab_url" spellcheck="false" placeholder="https://gitlab.com"></label>
+      <label class="row">GitLab username<input name="gitlab_user" spellcheck="false"></label>
+      <label class="row">GitLab token<input name="token" type="password" autocomplete="new-password"></label>
+      <p class="hint">
+        <span id="tokenHint"></span>
+        <button type="button" class="link" id="create">Create a token</button>
+        <button type="button" class="link" id="remove" hidden>Remove token</button>
+      </p>
+      <div class="actions"><span id="status" role="status"></span><button class="main">Save</button></div>
+    </form>
+  </div>
+  <script src="look.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>
