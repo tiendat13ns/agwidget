@@ -43,7 +43,11 @@ const Glass = (() => {
     },
     // Dark or light glass, whichever stays clearer here, with just enough tint to keep the text readable
     adapt(look, [low, high], wasDark) {
-      if (look.tint) return look;
+      if (look.tint) {   // the user's own color stays, but never too thin to read on
+        const [r, g, b] = [1, 3, 5].map(i => parseInt(look.tint.slice(i, i + 2), 16)), own = (.2126 * r + .7152 * g + .0722 * b) / 255;
+        const least = Look.isDark(look) ? high <= .42 ? 0 : (high - .42) / Math.max(high - own, .001) : low >= .68 ? 0 : (.68 - low) / Math.max(own - low, .001);
+        return { ...look, opacity: Math.max(look.opacity, Math.round(Math.min(1, least) * 100)) };
+      }
       const need = { dark: high <= .42 ? 0 : (high - .42) / (high - .085), light: low >= .68 ? 0 : (.68 - low) / (1 - low) };
       const lead = wasDark === undefined ? 0 : wasDark ? .08 : -.08;       // no flicker between two equal choices
       const theme = look.theme !== 'auto' ? look.theme : need.dark <= need.light + lead ? 'dark' : 'light';

@@ -14,7 +14,7 @@ const Look = (() => {
   }, 0);
   const isDark = l => l.tint ? luminance(l.tint) < .3 : l.theme === 'dark' || (l.theme === 'auto' && mq.matches);
   return {
-    DEFAULTS, mq,
+    DEFAULTS, mq, isDark,
     // a color can be set for one widget ("photo-2") or, by a palette, for its kind ("photo")
     color(l, id) { const kind = id.split('-')[0]; return l.colors[id] || l.colors[kind] || COLORS[kind][+isDark(l)]; },
     // black or white, whichever is easier to read on this color
