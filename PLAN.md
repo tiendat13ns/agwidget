@@ -16,17 +16,12 @@ Goal: turn a personal tool into something other people can install and enjoy wit
 |---|---|
 | High | The Claude widget needs `usage-status.json`, which only a private add-on writes today |
 | High | First run shows all five widgets, including empty ones without an account |
-| High | Settings is hard to find: Windows 11 often hides the tray icon, and right-clicking a widget does nothing |
-| Medium | Size only scales the whole widget; width and height cannot be set separately |
-| Medium | Dragging does not align widgets, and it is easy to move one by accident |
-| Medium | Size and color of one widget are on different pages |
 | Medium | Hidden widgets still use memory (about 15 MB each) |
 | Low | "Start with Windows" is turned on without asking |
-| Low | The Appearance page needs a little scrolling |
 
 ---
 
-## Phase 1: sizing, Settings, desktop behavior
+## Phase 1: sizing, Settings, desktop behavior (done)
 
 ### 1.1 Separate width and height
 
@@ -34,7 +29,7 @@ Each widget gets a **Width** and a **Height** slider. Content rearranges to fit;
 
 | Widget | Default | Width | Height | How content adapts |
 |---|---|---|---|---|
-| Claude | 340 × 176 | 160–520 | 150–360 | Wide: rings side by side. Narrow and tall: rings stacked. Rings grow with the free space |
+| Claude | 340 × 176 | 160–520 | 110–360 (rings: from 150) | Rings: side by side or stacked, text under or beside them, whichever makes the rings largest. Bars: two full-width bars |
 | GitHub, GitLab | 340 × 176 | 200–900 | 130–320 | Taller: larger cells. Wider: more weeks, up to a full year (53) |
 | Clock | 162 × 162 | 120–400 | 120–400 | The face stays round and centered |
 | Battery | 162 × 162 | 130–400 | 120–400 | The ring stays round; wide: text moves beside it |
@@ -42,11 +37,10 @@ Each widget gets a **Width** and a **Height** slider. Content rearranges to fit;
 The ranges are starting points, to be adjusted in the browser preview.
 
 Work:
-- [ ] `state.json`: replace `sizes: {label: scale}` with `sizes: {label: [width, height]}`. Convert old values on load, so existing layouts are kept.
-- [ ] `main.rs`: replace the scale logic in `set_size` and `resize` with width and height. Keep the current rules: keep the top edge and the nearest side, move neighbors along, and compute from the positions at the start of the drag.
-- [ ] `style.css`: container queries for the layouts above. Remove the fixed 12 px cells.
-- [ ] `app.js`: compute cell size from height and number of weeks from width; redraw on resize.
-- [ ] Stop using webview zoom. Text size follows the widget size within fixed limits (at least 11 px).
+- [x] `state.json`: replace `sizes: {label: scale}` with `sizes: {label: [width, height]}`. Convert old values on load, so existing layouts are kept.
+- [x] `main.rs`: replace the scale logic in `set_size` and `resize` with width and height. Keep the current rules: keep the top edge and the nearest side, move neighbors along, and compute from the positions at the start of the drag.
+- [x] `widgets.js`: compute the layouts above from the widget size, with cell size from height and number of weeks from width. Redraw on resize. Settings uses the same code for its preview.
+- [x] Stop using webview zoom. Text size follows the widget size within fixed limits (at least 11 px).
 
 Done when: no text is cut off at any allowed size, and moving a slider away and back restores the exact layout.
 
@@ -68,18 +62,18 @@ One place per widget, instead of one page per kind of option.
 +----------------+--------------------------------------+
 ```
 
-- [ ] Left: widget list with switches, then **Style** (theme, background, opacity, blur, corners, palettes) and **General** (start with Windows, lock, reset layout, version).
-- [ ] The preview draws the selected widget with the real widget code, not a separate mock-up.
-- [ ] Account fields appear only in the widgets that need them, with a clear status: connected, wrong token, or offline.
-- [ ] Changes apply at once. Only the token has a Save button, because it is checked first.
-- [ ] Everything works from the keyboard; no page scrolls at the default window size.
+- [x] Left: widget list with switches, then **Style** (theme, background, opacity, blur, corners, palettes) and **General** (start with Windows, lock, reset layout, version).
+- [x] The preview draws the selected widget with the real widget code, not a separate mock-up.
+- [x] Account fields appear only in the widgets that need them, with a clear status: connected, wrong token, or offline.
+- [x] Changes apply at once. Only the token has a Save button, because it is checked first.
+- [x] Everything works from the keyboard; no page scrolls at the default window size.
 
 ### 1.3 On the desktop
 
-- [ ] Right-click menu on every widget: Settings (opens at that widget), Refresh, Lock position, Hide.
-- [ ] Snap while dragging: to screen edges (16 px margin) and to the edges of other widgets, within 10 px. Hold Alt to turn it off.
-- [ ] Lock: locked widgets cannot be dragged. One setting for all widgets.
-- [ ] Short hint the first time a widget is hovered: "Drag to move, right-click for options".
+- [x] Right-click menu on every widget: Settings (opens at that widget), Refresh, Lock position, Hide.
+- [x] Snap while dragging: to screen edges (16 px margin) and to the edges of other widgets, within 10 px. Hold Alt to turn it off.
+- [x] Lock: locked widgets cannot be dragged. One setting for all widgets.
+- [x] Short hint the first time a widget is hovered: "Drag to move, right-click for options".
 
 Done when: a new user can find Settings, move, resize and hide a widget without help.
 

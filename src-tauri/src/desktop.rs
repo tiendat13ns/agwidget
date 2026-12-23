@@ -1,10 +1,12 @@
 //! Direct Windows calls: pin windows to the desktop, find the wallpaper, open links.
+use crate::layout::{self, Rect};
 use serde::Serialize;
-use std::{sync::Mutex, time::Duration};
+use std::{cell::Cell, sync::Mutex, time::Duration};
 use windows::{
     core::{w, HSTRING, PCWSTR, PWSTR},
     Win32::{
-        Foundation::{HWND, LPARAM, WPARAM},
+        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST},
         Security::Credentials::{
             CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC,
         },
@@ -12,7 +14,9 @@ use windows::{
         System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED},
         UI::{
             Accessibility::{SetWinEventHook, HWINEVENTHOOK},
-            Shell::{DesktopWallpaper, IDesktopWallpaper, ShellExecuteW},
+            HiDpi::GetDpiForWindow,
+            Input::KeyboardAndMouse::{GetAsyncKeyState, VK_MENU},
+            Shell::{DefSubclassProc, DesktopWallpaper, IDesktopWallpaper, SetWindowSubclass, ShellExecuteW},
             WindowsAndMessaging::*,
         },
     },
@@ -28,16 +32,71 @@ pub fn progman() -> isize {
 
 /// Make the desktop own the widget: it stays just above the wallpaper and survives Win+D.
 /// NOACTIVATE + TOOLWINDOW: clicks do not steal keyboard focus, and it stays out of Alt+Tab.
+/// Call from the main thread, which owns the window.
 pub fn pin(h: isize) {
     unsafe {
         let ex = GetWindowLongPtrW(hwnd(h), GWL_EXSTYLE);
         SetWindowLongPtrW(hwnd(h), GWL_EXSTYLE, ex | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize);
         SetWindowLongPtrW(hwnd(h), GWLP_HWNDPARENT, progman());
+        let _ = SetWindowSubclass(hwnd(h), Some(snap_while_dragging), 1, 0);
     }
     PINNED.lock().unwrap().push(h);
 }
 
 static PINNED: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+
+/// A copy, so the lock is never held while Windows calls back into us
+fn pinned() -> Vec<isize> {
+    PINNED.lock().unwrap().clone()
+}
+
+fn window_rect(h: HWND) -> Rect {
+    let mut r = RECT::default();
+    let _ = unsafe { GetWindowRect(h, &mut r) };
+    [r.left, r.top, r.right - r.left, r.bottom - r.top]
+}
+
+/// Where the mouse was pressed inside the widget. The drag starts a moment later, when the mouse has already moved on.
+pub static PRESSED: Mutex<Option<(i32, i32)>> = Mutex::new(None);
+
+/// Window procedure hook: while a widget is dragged, pull it to screen edges and other widgets. Alt turns this off.
+unsafe extern "system" fn snap_while_dragging(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
+    // where inside the window the mouse grabbed it; positions are computed from the mouse, or a snapped window would stick
+    thread_local!(static GRAB: Cell<(i32, i32)> = const { Cell::new((0, 0)) });
+    unsafe {
+        if msg == WM_ENTERSIZEMOVE || msg == WM_MOVING {
+            let mut mouse = POINT::default();
+            if GetCursorPos(&mut mouse).is_ok() {
+                let [x, y, w, height] = window_rect(h);
+                if msg == WM_ENTERSIZEMOVE {
+                    let pressed = PRESSED.lock().unwrap().take();
+                    GRAB.set(pressed.unwrap_or((mouse.x - x, mouse.y - y)));
+                } else {
+                    let (gx, gy) = GRAB.get();
+                    let mut to = (mouse.x - gx, mouse.y - gy);
+                    let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+                    let alt = GetAsyncKeyState(VK_MENU.0 as i32) < 0;
+                    if !alt && GetMonitorInfoW(MonitorFromPoint(mouse, MONITOR_DEFAULTTONEAREST), &mut m).as_bool() {
+                        let a = m.rcWork;
+                        let others: Vec<Rect> = pinned()
+                            .into_iter()
+                            .map(hwnd)
+                            .filter(|&o| o != h && IsWindowVisible(o).as_bool())
+                            .map(window_rect)
+                            .collect();
+                        let px = |v: i32| v * GetDpiForWindow(h) as i32 / 96;
+                        let area = [a.left, a.top, a.right - a.left, a.bottom - a.top];
+                        to = layout::snap([to.0, to.1, w, height], area, &others, px(crate::GAP as i32), px(10));
+                    }
+                    *(lp.0 as *mut RECT) = RECT { left: to.0, top: to.1, right: to.0 + w, bottom: to.1 + height };
+                    DefSubclassProc(h, msg, wp, lp);
+                    return LRESULT(1);
+                }
+            }
+        }
+        DefSubclassProc(h, msg, wp, lp)
+    }
+}
 
 fn to_bottom(h: isize) {
     unsafe {
@@ -52,7 +111,7 @@ pub fn keep_below_apps() {
         let mut buf = [0u16; 64];
         let n = unsafe { GetClassNameW(fg, &mut buf) }.max(0) as usize;
         if !matches!(String::from_utf16_lossy(&buf[..n]).as_str(), "Progman" | "WorkerW") {
-            for &h in PINNED.lock().unwrap().iter() {
+            for h in pinned() {
                 to_bottom(h);
             }
         }
@@ -65,7 +124,7 @@ pub fn keep_below_apps() {
 /// The widgets belong to the desktop window, so if this app froze, Explorer's desktop would freeze with it.
 /// Quit when a widget has not answered three times in a row (about 10 seconds).
 pub fn exit_if_frozen() {
-    let Some(&h) = PINNED.lock().unwrap().first() else { return };
+    let Some(&h) = pinned().first() else { return };
     std::thread::spawn(move || {
         let mut missed = 0;
         while missed < 3 {

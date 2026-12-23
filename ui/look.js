@@ -1,6 +1,6 @@
 // Appearance shared by the widgets and the preview in Settings: turns the saved look into CSS variables
 const Look = (() => {
-  const DEFAULTS = { theme: 'auto', tint: '', opacity: 68, blur: 18, radius: 22, colors: {} };
+  const DEFAULTS = { theme: 'auto', tint: '', opacity: 68, blur: 18, radius: 22, colors: {}, claude_style: 'rings' };
   // [light, dark]
   const COLORS = { claude: ['#d9683f', '#e07a53'], github: ['#22a84f', '#3fdc72'], gitlab: ['#7a5cf0', '#a48bff'],
     clock: ['#f5921e', '#f5921e'], battery: ['#22a84f', '#3fdc72'] };

@@ -1,0 +1,66 @@
+/* A widget, drawn by widgets.js on the desktop and in the Settings preview. Sizes are in em: the text size follows the widget. */
+.card {
+  box-sizing: border-box; overflow: hidden; line-height: 1.35; color: var(--ink); background: var(--tint);
+  border-radius: var(--r); box-shadow: inset 0 0 0 1px var(--rim); user-select: none; cursor: default;
+  display: flex; flex-direction: column; justify-content: space-between;
+
+  & * { box-sizing: border-box; margin: 0; }
+  & header, & footer { display: flex; justify-content: space-between; align-items: baseline; gap: .8em; white-space: nowrap; }
+  & header span, & footer span:last-child { overflow: hidden; text-overflow: ellipsis; }
+  & h1 { font-size: 1.08em; line-height: 1.4; font-weight: 600; }
+  & .mut { color: var(--mut); }
+  & b, & strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+  & .note { margin: auto 0; line-height: 1.45; }
+  & u { cursor: pointer; }
+
+  & .ring { display: block; flex: none; overflow: visible; }
+  & .ring circle { fill: none; stroke: var(--track); }
+  & .ring .val { stroke: var(--c); stroke-linecap: round; }
+
+  & .limits { flex: 1; margin-top: .7em; display: flex; gap: 1.2em; }
+  & .limits.stacked { flex-direction: column; gap: .8em; }
+  & .limit { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .4em; text-align: center; white-space: nowrap; }
+  & .beside .limit { flex-direction: row; gap: .9em; text-align: left; }
+  & .stacked.beside .limit { justify-content: flex-start; }
+  & .limit strong { display: block; }
+  & .limit span { display: block; }
+  & .limit circle { stroke-width: 7; }
+  & .limit text { fill: var(--ink); font-size: 16px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+
+  & .bars { flex: 1; margin-top: .7em; display: flex; flex-direction: column; justify-content: space-evenly; }
+  & .bar > div { display: flex; align-items: baseline; gap: .6em; white-space: nowrap; }
+  & .bar b { margin-left: auto; font-size: 1.15em; line-height: 1.2; }
+  & .bar > span { display: block; margin-top: .25em; }
+  & .bar i { display: block; border-radius: 99px; }
+  & .bar > i { margin-top: .3em; overflow: hidden; background: var(--track); }
+  & .bar i i { height: 100%; background: var(--c); }
+
+  & .grid { display: grid; grid-template-rows: repeat(7, var(--cell)); grid-auto-flow: column; grid-auto-columns: var(--cell); gap: var(--gap); }
+  & .grid i { border-radius: 25%; background: var(--track); }
+  & .grid i[data-l="1"] { background: color-mix(in srgb, var(--c) 35%, transparent); }
+  & .grid i[data-l="2"] { background: color-mix(in srgb, var(--c) 58%, transparent); }
+  & .grid i[data-l="3"] { background: color-mix(in srgb, var(--c) 80%, transparent); }
+  & .grid i[data-l="4"] { background: var(--c); }
+
+  & .battery { flex: 1; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; }
+  & .battery circle { stroke-width: 8.5; }
+  & .battery.low .val { stroke: #ff5147; }
+  & .laptop { fill: none; stroke: var(--ink); stroke-width: 3.4; stroke-linejoin: round; stroke-linecap: round; }
+  & .bolt { fill: var(--ink); }
+  & .pct { width: 100%; display: flex; align-items: baseline; justify-content: space-between; white-space: nowrap; }
+  & .pct b { font-size: 1.75em; line-height: 1.1; }
+  & .pct span { font-size: .92em; }
+  & .narrow .pct { flex-direction: column; }
+  & .battery.wide { flex-direction: row; align-items: center; justify-content: flex-start; gap: 1.3em; }
+  & .wide .pct { flex-direction: column; width: auto; }
+
+  & .clock { margin: auto; overflow: visible; }
+  & .face, & .pin { fill: #fdfdfd; }
+  & .tick { stroke: #1d1b2266; stroke-width: .7; }
+  & .tick.hour { stroke: #1d1b22; stroke-width: 1.1; }
+  & .clock text { font-size: 9.5px; font-weight: 600; fill: #1d1b22; text-anchor: middle; dominant-baseline: central; }
+  & .hand { stroke: #1d1b22; stroke-linecap: round; fill: none; }
+  & .h { stroke-width: 4; }
+  & .m { stroke-width: 3; }
+  & .s { stroke: var(--c); fill: var(--c); stroke-width: 1.1; stroke-linecap: round; }
+}

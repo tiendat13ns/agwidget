@@ -1,19 +1,47 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod desktop;
+mod layout;
 
+use layout::Rect;
 use serde::{Deserialize, Serialize};
-use std::{collections::{BTreeMap, HashMap}, fs, path::PathBuf, sync::Mutex, time::Duration};
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs,
+    path::PathBuf,
+    sync::Mutex,
+    time::Duration,
+};
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindow,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_autostart::ManagerExt;
 
-const WIDGETS: [(&str, &str); 5] =
-    [("claude", "Claude"), ("github", "GitHub"), ("gitlab", "GitLab"), ("clock", "Clock"), ("battery", "Battery")];
+/// Sizes are logical pixels: the default, and the range of the sliders in Settings
+#[derive(Serialize)]
+struct Kind {
+    label: &'static str,
+    title: &'static str,
+    size: (u32, u32),
+    width: (u32, u32),
+    height: (u32, u32),
+}
+
+const WIDGETS: [Kind; 5] = [
+    Kind { label: "claude", title: "Claude", size: (340, 176), width: (160, 520), height: (110, 360) },
+    Kind { label: "github", title: "GitHub", size: (340, 176), width: (200, 900), height: (130, 320) },
+    Kind { label: "gitlab", title: "GitLab", size: (340, 176), width: (200, 900), height: (130, 320) },
+    Kind { label: "clock", title: "Clock", size: (162, 162), width: (120, 400), height: (120, 400) },
+    Kind { label: "battery", title: "Battery", size: (162, 162), width: (130, 400), height: (120, 400) },
+];
+
+fn kind(label: &str) -> Option<&'static Kind> {
+    WIDGETS.iter().find(|k| k.label == label)
+}
+
 /// Default layout, top to bottom. Two small widgets are as wide as one large one.
 const ROWS: [&[&str]; 4] = [&["claude"], &["github"], &["gitlab"], &["clock", "battery"]];
 const GAP: f64 = 16.0;
@@ -37,6 +65,8 @@ struct Look {
     blur: u8,
     radius: u8,
     colors: BTreeMap<String, String>,
+    /// "rings" or "bars"
+    claude_style: String,
 }
 
 impl Default for Look {
@@ -48,6 +78,7 @@ impl Default for Look {
             blur: 18,
             radius: 22,
             colors: BTreeMap::new(),
+            claude_style: "rings".into(),
         }
     }
 }
@@ -63,15 +94,26 @@ impl Look {
         if !["auto", "light", "dark"].contains(&self.theme.as_str()) {
             self.theme = "auto".into();
         }
+        if self.claude_style != "bars" {
+            self.claude_style = "rings".into();
+        }
         if !hex(&self.tint) {
             self.tint.clear();
         }
         self.opacity = self.opacity.min(100);
         self.blur = self.blur.min(40);
         self.radius = self.radius.min(40);
-        self.colors.retain(|k, v| WIDGETS.iter().any(|(l, _)| l == k) && hex(v));
+        self.colors.retain(|k, v| kind(k).is_some() && hex(v));
         self
     }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy)]
+#[serde(untagged)]
+enum Size {
+    Pixels(u32, u32),
+    /// Before 0.2, one factor for both sides
+    Scale(f64),
 }
 
 /// Written by the app: positions, sizes and hidden widgets
@@ -79,30 +121,38 @@ impl Look {
 #[serde(default)]
 struct Saved {
     pos: HashMap<String, (i32, i32)>,
-    sizes: HashMap<String, f64>,
+    sizes: HashMap<String, Size>,
     hidden: Vec<String>,
+    locked: bool,
     autostart_asked: bool,
-}
-
-/// Width and height at 100%
-fn base_size(label: &str) -> (f64, f64) {
-    match label {
-        "clock" | "battery" => (162.0, 162.0),
-        _ => (340.0, 176.0),
-    }
 }
 
 struct SavedState(Mutex<Saved>);
 
 impl SavedState {
-    fn scale(&self, label: &str) -> f64 {
-        self.0.lock().unwrap().sizes.get(label).copied().filter(|s| (0.8..=1.6).contains(s)).unwrap_or(1.0)
+    /// Read something under the lock. Keep `f` small and never call back into this type from it (deadlock).
+    fn read<T>(&self, f: impl FnOnce(&Saved) -> T) -> T {
+        f(&self.0.lock().unwrap())
+    }
+
+    fn write<T>(&self, f: impl FnOnce(&mut Saved) -> T) -> T {
+        f(&mut self.0.lock().unwrap())
+    }
+
+    /// Width and height in logical pixels, always inside the allowed range
+    fn size(&self, k: &Kind) -> (u32, u32) {
+        let (w, h) = match self.read(|s| s.sizes.get(k.label).copied()) {
+            Some(Size::Pixels(w, h)) => (w, h),
+            Some(Size::Scale(f)) => ((k.size.0 as f64 * f).round() as u32, (k.size.1 as f64 * f).round() as u32),
+            None => k.size,
+        };
+        (w.clamp(k.width.0, k.width.1), h.clamp(k.height.0, k.height.1))
     }
 }
 
-/// x, y, width, height of every visible widget when a size slider started moving
+/// Where every widget was when a size slider started moving
 #[derive(Default)]
-struct Resizing(Mutex<Option<HashMap<String, [i32; 4]>>>);
+struct Resizing(Mutex<Option<HashMap<String, Rect>>>);
 
 fn dir(app: &AppHandle) -> PathBuf {
     let d = app.path().app_config_dir().expect("no AppData folder");
@@ -119,7 +169,7 @@ fn read_json<T: for<'a> Deserialize<'a> + Default>(p: PathBuf) -> T {
 
 fn save(app: &AppHandle) {
     let st = app.state::<SavedState>();
-    let text = serde_json::to_string_pretty(&*st.0.lock().unwrap()).unwrap();
+    let text = st.read(|s| serde_json::to_string_pretty(s).unwrap());
     // write a temp file, then rename, so a power cut cannot corrupt the state
     let (p, tmp) = (dir(app).join("state.json"), dir(app).join("state.tmp"));
     if fs::write(&tmp, text).is_ok() {
@@ -162,24 +212,32 @@ fn looks_like_token(s: &str) -> bool {
     (20..=300).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
 }
 
-/// Dates of my GitLab events since `after`, private projects included. The token only goes to `base` (no redirects).
-fn gitlab_events(base: &str, token: &str, after: &str) -> Result<String, String> {
+/// GET a page as text. Errors are short codes that ui/widgets.js explains: "user", "token", "offline", "http 500"
+fn get(url: &str, token: Option<&str>) -> Result<String, String> {
+    // with a token: no redirects, so it never reaches another server
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(20)))
-        .max_redirects(0)
+        .max_redirects(if token.is_some() { 0 } else { 5 })
         .build()
         .into();
+    let mut req = agent.get(url).header("User-Agent", "desktop-widget");
+    if let Some(t) = token {
+        req = req.header("PRIVATE-TOKEN", t);
+    }
+    req.call().and_then(|mut r| r.body_mut().read_to_string()).map_err(|e| match e {
+        ureq::Error::StatusCode(401 | 403) if token.is_some() => "token".into(),
+        ureq::Error::StatusCode(404) => "user".into(),
+        ureq::Error::StatusCode(n) => format!("http {n}"),
+        _ => "offline".into(),
+    })
+}
+
+/// Dates of my GitLab events since `after`, private projects included
+fn gitlab_events(base: &str, token: &str, after: &str) -> Result<String, String> {
     let mut dates = Vec::new();
     for page in 1..=60 {
-        let url = format!("{base}/api/v4/events?after={after}&per_page=100&page={page}");
-        let mut r = agent.get(&url).header("User-Agent", "desktop-widget").header("PRIVATE-TOKEN", token).call().map_err(
-            |e| match e {
-                ureq::Error::StatusCode(401 | 403) => "token".to_string(),
-                e => e.to_string(),
-            },
-        )?;
-        let text = r.body_mut().read_to_string().map_err(|e| e.to_string())?;
-        let events: Vec<serde_json::Value> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let text = get(&format!("{base}/api/v4/events?after={after}&per_page=100&page={page}"), Some(token))?;
+        let events: Vec<serde_json::Value> = serde_json::from_str(&text).map_err(|_| "unexpected answer")?;
         for e in &events {
             if !matches!(e["action_name"].as_str(), Some("joined" | "left")) {
                 dates.push(e["created_at"].clone());
@@ -197,60 +255,53 @@ fn battery() -> Option<desktop::Battery> {
     desktop::battery()
 }
 
-/// Fetch the contributions of the calling widget; app.js parses the result.
+/// Contribution days for `kind`; ui/widgets.js parses the result.
 /// GitHub: HTML. GitLab: a list of event dates with a token, otherwise the public calendar JSON.
 #[tauri::command]
-async fn contributions(app: AppHandle, window: WebviewWindow, after: String) -> Result<String, String> {
+async fn contributions(app: AppHandle, kind: String, after: String) -> Result<String, String> {
     if after.len() != 10 || !after.chars().all(|c| c.is_ascii_digit() || c == '-') {
         return Err("bad date".into());
     }
     let c = load_config(&app);
-    let label = window.label().to_string();
-    profile_url(&c, &label).ok_or("config")?;
+    profile_url(&c, &kind).ok_or("config")?;
     let base = c.gitlab_url.trim_end_matches('/').to_string();
-    tauri::async_runtime::spawn_blocking(move || {
-        let url = match label.as_str() {
-            "github" => format!("https://github.com/users/{}/contributions", c.github_user),
-            "gitlab" => match desktop::read_secret(TOKEN) {
-                Some(token) => return gitlab_events(&base, &token, &after),
-                None => format!("{base}/users/{}/calendar.json", c.gitlab_user),
-            },
-            _ => return Err("config".into()),
-        };
-        let agent: ureq::Agent =
-            ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).build().into();
-        agent
-            .get(&url)
-            .header("User-Agent", "desktop-widget")
-            .call()
-            .and_then(|mut r| r.body_mut().read_to_string())
-            .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || match kind.as_str() {
+        "github" => get(&format!("https://github.com/users/{}/contributions", c.github_user), None),
+        "gitlab" => match desktop::read_secret(TOKEN) {
+            Some(token) => gitlab_events(&base, &token, &after),
+            None => get(&format!("{base}/users/{}/calendar.json", c.gitlab_user), None),
+        },
+        _ => Err("config".into()),
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn open_page(app: AppHandle, window: WebviewWindow) {
-    if let Some(u) = profile_url(&load_config(&app), window.label()) {
+fn open_page(app: AppHandle, kind: String) {
+    if let Some(u) = profile_url(&load_config(&app), &kind) {
         desktop::open(&u);
     }
 }
 
 // ---------- Settings window ----------
 
-fn show_settings(app: &AppHandle) {
+/// `page`: a widget label, "style" or "general"
+fn show_settings(app: &AppHandle, page: &str) {
     if let Some(w) = app.get_webview_window("settings") {
+        let _ = app.emit_to("settings", "page", page);
         let _ = w.unminimize();
         let _ = w.set_focus();
         return;
     }
     // creating a window inside an event handler or command can deadlock on Windows, so use another thread
-    let app = app.clone();
+    let (app, page) = (app.clone(), page.to_string());
     std::thread::spawn(move || {
+        let room = app.primary_monitor().ok().flatten().map_or(720.0, |m| m.size().height as f64 / m.scale_factor() - 110.0);
         let _ = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
             .title("Widgets")
-            .inner_size(480.0, 706.0)
+            .initialization_script(format!("window.__PAGE = {};", serde_json::to_string(&page).unwrap()))
+            .inner_size(780.0, room.min(680.0))
             .resizable(false)
             .maximizable(false)
             .center()
@@ -259,8 +310,8 @@ fn show_settings(app: &AppHandle) {
 }
 
 #[tauri::command]
-fn open_settings(app: AppHandle) {
-    show_settings(&app);
+fn open_settings(app: AppHandle, page: String) {
+    show_settings(&app, &page);
 }
 
 #[tauri::command]
@@ -273,23 +324,29 @@ fn open_token_page(url: String) {
 
 #[derive(Serialize)]
 struct Settings {
+    kinds: &'static [Kind],
+    sizes: HashMap<&'static str, (u32, u32)>,
     accounts: Config,
     hidden: Vec<String>,
-    sizes: HashMap<String, f64>,
+    locked: bool,
     autostart: bool,
     has_token: bool,
+    version: String,
 }
 
 #[tauri::command]
 fn get_settings(app: AppHandle) -> Settings {
-    // copy first: a lock taken inside the struct below would still be held when scale() locks again (deadlock)
-    let hidden = app.state::<SavedState>().0.lock().unwrap().hidden.clone();
+    let st = app.state::<SavedState>();
+    let (hidden, locked) = st.read(|s| (s.hidden.clone(), s.locked));
     Settings {
+        kinds: &WIDGETS,
+        sizes: WIDGETS.iter().map(|k| (k.label, st.size(k))).collect(),
         accounts: load_config(&app),
         hidden,
-        sizes: WIDGETS.iter().map(|(l, _)| (l.to_string(), app.state::<SavedState>().scale(l))).collect(),
+        locked,
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         has_token: desktop::read_secret(TOKEN).is_some(),
+        version: app.package_info().version.to_string(),
     }
 }
 
@@ -324,7 +381,8 @@ async fn save_accounts(app: AppHandle, accounts: Config, token: String) -> Resul
             .map_err(|e| e.to_string())?
             .map_err(|e| match e.as_str() {
                 "token" => "GitLab rejected the token. Check that it has read_user and has not expired.".into(),
-                _ => format!("Could not reach GitLab: {e}"),
+                "offline" => "Could not reach GitLab. Check the address and your connection.".into(),
+                _ => format!("GitLab did not accept the request ({e})."),
             })?;
         desktop::save_secret(TOKEN, &token)?;
     } else if load_config(&app).gitlab_url.trim_end_matches('/') != c.gitlab_url {
@@ -343,21 +401,25 @@ fn remove_token(app: AppHandle) {
 
 #[tauri::command]
 fn set_visible(app: AppHandle, label: String, on: bool) {
-    if !WIDGETS.iter().any(|(l, _)| *l == label) {
-        return;
-    }
-    if let Some(Ok(h)) = app.get_webview_window(&label).map(|w| w.hwnd()) {
+    let (Some(k), Some(w)) = (kind(&label), app.get_webview_window(&label)) else { return };
+    if let Ok(h) = w.hwnd() {
         desktop::show(h.0 as isize, on);
     }
-    {
-        let st = app.state::<SavedState>();
-        let mut s = st.0.lock().unwrap();
-        s.hidden.retain(|h| *h != label);
+    app.state::<SavedState>().write(|s| {
+        s.hidden.retain(|h| h != k.label);
         if !on {
             s.hidden.push(label);
         }
-    }
+    });
     save(&app);
+    let _ = app.emit_to("settings", "changed", ());
+}
+
+#[tauri::command]
+fn set_locked(app: AppHandle, on: bool) {
+    app.state::<SavedState>().write(|s| s.locked = on);
+    save(&app);
+    let _ = app.emit_to("settings", "changed", ());
 }
 
 #[tauri::command]
@@ -372,14 +434,11 @@ fn set_look(app: AppHandle, look: Look) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Resize one widget while its slider moves; `done` when the slider is released.
-/// The widget keeps its top edge and its nearest side; widgets below it, or beside it on the growing side, move along.
+/// Resize one widget while its slider moves; `done` when the slider is released
 #[tauri::command]
-fn set_size(app: AppHandle, label: String, scale: f64, done: bool) -> Result<(), String> {
-    if !WIDGETS.iter().any(|(l, _)| *l == label) || !(0.8..=1.6).contains(&scale) {
-        return Err("bad size".into());
-    }
-    app.state::<SavedState>().0.lock().unwrap().sizes.insert(label.clone(), scale);
+fn set_size(app: AppHandle, label: String, width: u32, height: u32, done: bool) -> Result<(), String> {
+    let k = kind(&label).ok_or("unknown widget")?;
+    app.state::<SavedState>().write(|s| s.sizes.insert(label, Size::Pixels(width, height)));
     // always compute from where things were at the start, so sliding back restores the exact layout
     let start = {
         let st = app.state::<Resizing>();
@@ -390,58 +449,41 @@ fn set_size(app: AppHandle, label: String, scale: f64, done: bool) -> Result<(),
         }
         rects
     };
-    resize(&app, &label, scale, &start).map_err(|e| e.to_string())?;
+    resize(&app, k, &start).map_err(|e| e.to_string())?;
     if done {
         save(&app);
     }
     Ok(())
 }
 
-fn widget_rects(app: &AppHandle) -> HashMap<String, [i32; 4]> {
+fn widget_rects(app: &AppHandle) -> HashMap<String, Rect> {
     let rect = |label: &str| {
         let w = app.get_webview_window(label)?;
         let (p, s) = (w.outer_position().ok()?, w.outer_size().ok()?);
         Some([p.x, p.y, s.width as i32, s.height as i32])
     };
-    WIDGETS.iter().filter_map(|(l, _)| Some((l.to_string(), rect(l)?))).collect()
+    WIDGETS.iter().filter_map(|k| Some((k.label.to_string(), rect(k.label)?))).collect()
 }
 
-fn resize(app: &AppHandle, label: &str, scale: f64, start: &HashMap<String, [i32; 4]>) -> tauri::Result<()> {
-    let (Some(win), Some(&[x, y, w, h])) = (app.get_webview_window(label), start.get(label)) else { return Ok(()) };
+/// Give a widget its saved size, and move the visible widgets around it out of the way
+fn resize(app: &AppHandle, k: &Kind, start: &HashMap<String, Rect>) -> tauri::Result<()> {
+    let (Some(win), Some(&me)) = (app.get_webview_window(k.label), start.get(k.label)) else { return Ok(()) };
     let Some(m) = win.current_monitor()? else { return Ok(()) };
-    let (left, top) = (m.position().x, m.position().y);
-    let (right, bottom) = (left + m.size().width as i32, top + m.size().height as i32);
-    let place = |win: &WebviewWindow, x: i32, y: i32, w: i32, h: i32| {
-        win.set_position(PhysicalPosition::new(
-            x.clamp(left, (right - w).max(left)),
-            y.clamp(top, (bottom - h).max(top)),
-        ))
-    };
-    let px = |v: f64| (v * scale * m.scale_factor()).round() as i32;
-    let (bw, bh) = base_size(label);
-    let (nw, nh) = (px(bw), px(bh));
-    let grows_right = x - left <= right - x - w;
-    let nx = if grows_right { x } else { x + w - nw };
-    win.set_size(PhysicalSize::new(nw, nh))?;
-    win.set_zoom(scale)?;
-    place(&win, nx, y, nw, nh)?;
-    for (other, &[ox, oy, ow, oh]) in start.iter().filter(|(l, _)| *l != label) {
-        if ox < left || ox >= right {
-            continue; // on another monitor
-        }
-        let same_column = ox < x + w && ox + ow > x;
-        let same_row = oy < y + h && oy + oh > y;
-        let to = if same_column && oy >= y + h {
-            (ox, oy + nh - h)
-        } else if same_row && grows_right && ox >= x + w {
-            (ox + nw - w, oy)
-        } else if same_row && !grows_right && ox + ow <= x {
-            (ox - (nw - w), oy)
-        } else {
-            (ox, oy)
-        };
-        if let Some(o) = app.get_webview_window(other) {
-            place(&o, to.0, to.1, ow, oh)?;
+    let screen = [m.position().x, m.position().y, m.size().width as i32, m.size().height as i32];
+    let st = app.state::<SavedState>();
+    let (w, h) = st.size(k);
+    let px = |v: u32| (v as f64 * m.scale_factor()).round() as i32;
+    let size = (px(w), px(h));
+
+    let hidden = st.read(|s| s.hidden.clone());
+    let others: Vec<_> = start.iter().filter(|(l, _)| *l != k.label && !hidden.contains(l)).collect();
+    let rects: Vec<Rect> = others.iter().map(|(_, r)| **r).collect();
+    let (mine, moved) = layout::arrange(me, size, &rects, screen);
+    win.set_size(PhysicalSize::new(size.0, size.1))?;
+    win.set_position(PhysicalPosition::new(mine.0, mine.1))?;
+    for ((label, _), (x, y)) in others.iter().zip(moved) {
+        if let Some(o) = app.get_webview_window(label) {
+            o.set_position(PhysicalPosition::new(x, y))?;
         }
     }
     Ok(())
@@ -455,33 +497,30 @@ fn set_autostart(app: AppHandle, on: bool) -> bool {
     al.is_enabled().unwrap_or(false)
 }
 
-/// Everything back to 100% and stacked in the top-right corner
+/// Default sizes, stacked in the top-right corner
 #[tauri::command]
 fn reset_layout(app: AppHandle) -> Result<(), String> {
-    app.state::<SavedState>().0.lock().unwrap().sizes.clear();
-    let start = widget_rects(&app);
-    for (label, _) in WIDGETS {
-        resize(&app, label, 1.0, &start).map_err(|e| e.to_string())?;
-        if let Some(w) = app.get_webview_window(label) {
-            if let Some(p) = default_position(&w) {
-                let _ = w.set_position(p);
-            }
+    app.state::<SavedState>().write(|s| s.sizes.clear());
+    for k in &WIDGETS {
+        let Some(w) = app.get_webview_window(k.label) else { continue };
+        let _ = w.set_size(LogicalSize::new(k.size.0, k.size.1));
+        if let Some(p) = default_position(&w) {
+            let _ = w.set_position(p);
         }
     }
     save(&app);
+    let _ = app.emit_to("settings", "changed", ());
     Ok(())
 }
 
-/// Stacked in the top-right corner of the primary monitor
 fn default_position(win: &WebviewWindow) -> Option<PhysicalPosition<i32>> {
     let m = win.primary_monitor().ok()??;
     let (f, p, s) = (m.scale_factor(), m.position(), m.size());
     let st = win.state::<SavedState>();
+    let size = |l: &str| kind(l).map_or((0.0, 0.0), |k| { let (w, h) = st.size(k); (w as f64, h as f64) });
     let r = ROWS.iter().position(|row| row.contains(&win.label()))?;
-    let height = |row: &[&str]| row.iter().map(|l| base_size(l).1 * st.scale(l)).fold(0.0, f64::max);
-    let above: f64 = ROWS[..r].iter().map(|row| height(row) + GAP).sum();
-    let from_right: f64 =
-        ROWS[r].iter().skip_while(|l| **l != win.label()).map(|l| base_size(l).0 * st.scale(l) + GAP).sum();
+    let above: f64 = ROWS[..r].iter().map(|row| row.iter().map(|l| size(l).1).fold(0.0, f64::max) + GAP).sum();
+    let from_right: f64 = ROWS[r].iter().skip_while(|l| **l != win.label()).map(|l| size(l).0 + GAP).sum();
     let x = p.x + s.width as i32 - (from_right * f) as i32;
     let y = p.y + ((GAP + above) * f) as i32;
     Some(PhysicalPosition::new(x, y))
@@ -514,12 +553,60 @@ fn on_screen(win: &WebviewWindow, (x, y): (i32, i32)) -> bool {
     })
 }
 
-fn create_widget(app: &AppHandle, i: usize) -> tauri::Result<()> {
-    let (label, title) = WIDGETS[i];
-    let scale = app.state::<SavedState>().scale(label);
+/// Async commands: both calls below run a Windows loop until the mouse is released or the menu closes
+#[tauri::command]
+async fn start_drag(app: AppHandle, window: WebviewWindow, x: i32, y: i32) {
+    if !app.state::<SavedState>().read(|s| s.locked) {
+        *desktop::PRESSED.lock().unwrap() = Some((x, y));
+        let _ = window.start_dragging();
+    }
+}
+
+#[tauri::command]
+async fn widget_menu(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    let k = kind(window.label()).ok_or("unknown widget")?;
+    let locked = app.state::<SavedState>().read(|s| s.locked);
+    let item = |id: &str, text: &str| MenuItem::with_id(&app, format!("{id}:{}", k.label), text, true, None::<&str>);
+    let menu = || -> tauri::Result<Menu<_>> {
+        Menu::with_items(&app, &[
+            &item("settings", &format!("{} settings", k.title))?,
+            &item("refresh", "Refresh")?,
+            &CheckMenuItem::with_id(&app, "lock:", "Lock positions", true, locked, None::<&str>)?,
+            &PredefinedMenuItem::separator(&app)?,
+            &item("hide", &format!("Hide {}", k.title))?,
+        ])
+    };
+    menu().and_then(|m| window.popup_menu(&m)).map_err(|e| e.to_string())
+}
+
+/// Every menu item: ids are "action:widget"
+fn on_menu(app: &AppHandle, id: &str) {
+    let (action, label) = id.split_once(':').unwrap_or((id, ""));
+    match action {
+        "settings" => show_settings(app, label),
+        "refresh" => {
+            let _ = if label.is_empty() { app.emit("refresh", false) } else { app.emit_to(label, "refresh", false) };
+        }
+        "lock" => {
+            let locked = app.state::<SavedState>().read(|s| s.locked);
+            set_locked(app.clone(), !locked);
+        }
+        "hide" => set_visible(app.clone(), label.into(), false),
+        "quit" => {
+            save(app);
+            app.exit(0);
+        }
+        _ => {}
+    }
+}
+
+fn create_widget(app: &AppHandle, k: &Kind) -> tauri::Result<()> {
+    let label = k.label;
+    let st = app.state::<SavedState>();
+    let (w, h) = st.size(k);
     let win = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
-        .title(title)
-        .inner_size(base_size(label).0 * scale, base_size(label).1 * scale)
+        .title(k.title)
+        .inner_size(w as f64, h as f64)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -530,13 +617,8 @@ fn create_widget(app: &AppHandle, i: usize) -> tauri::Result<()> {
         .focused(false)
         .visible(false)
         .build()?;
-    win.set_zoom(scale)?;
 
-    let st = app.state::<SavedState>();
-    let (saved, hidden) = {
-        let s = st.0.lock().unwrap();
-        (s.pos.get(label).copied(), s.hidden.iter().any(|h| h == label))
-    };
+    let (saved, hidden) = st.read(|s| (s.pos.get(label).copied(), s.hidden.iter().any(|h| h == label)));
     let pos = saved
         .filter(|&p| on_screen(&win, p))
         .map(|(x, y)| PhysicalPosition::new(x, y))
@@ -549,7 +631,7 @@ fn create_widget(app: &AppHandle, i: usize) -> tauri::Result<()> {
     let (a, w) = (app.clone(), win.clone());
     win.on_window_event(move |e| match e {
         WindowEvent::Moved(p) => {
-            a.state::<SavedState>().0.lock().unwrap().pos.insert(w.label().into(), (p.x, p.y));
+            a.state::<SavedState>().write(|s| s.pos.insert(w.label().into(), (p.x, p.y)));
             let _ = w.emit_to(w.label(), "moved", ());
         }
         // Alt+F4 must not close a widget; quit from the tray icon
@@ -564,9 +646,9 @@ fn create_widget(app: &AppHandle, i: usize) -> tauri::Result<()> {
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(app, &[
-        &MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?,
-        &MenuItem::with_id(app, "refresh", "Refresh", true, None::<&str>)?,
-        &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
+        &MenuItem::with_id(app, "settings:", "Settings", true, None::<&str>)?,
+        &MenuItem::with_id(app, "refresh:", "Refresh", true, None::<&str>)?,
+        &MenuItem::with_id(app, "quit:", "Quit", true, None::<&str>)?,
     ])?;
     TrayIconBuilder::new()
         .icon(app.default_window_icon().unwrap().clone())
@@ -575,19 +657,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, e| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
-                show_settings(tray.app_handle());
+                show_settings(tray.app_handle(), "");
             }
-        })
-        .on_menu_event(|app, e| match e.id().as_ref() {
-            "settings" => show_settings(app),
-            "refresh" => {
-                let _ = app.emit("refresh", false);
-            }
-            "quit" => {
-                save(app);
-                app.exit(0);
-            }
-            _ => {}
         })
         .build(app)?;
     Ok(())
@@ -595,25 +666,26 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
 fn main() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_settings(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_settings(app, "")))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        .on_menu_event(|app, e| on_menu(app, e.id().as_ref()))
         .invoke_handler(tauri::generate_handler![
             claude_usage, battery, contributions, open_page, wallpaper, wallpaper_image, open_settings, open_token_page,
             get_settings, save_accounts, remove_token, set_visible, set_autostart, reset_layout,
-            get_look, set_look, set_size
+            get_look, set_look, set_size, set_locked, start_drag, widget_menu
         ])
         .setup(|app| {
             let h = app.handle().clone();
             app.manage(Resizing::default());
             app.manage(SavedState(Mutex::new(read_json(dir(&h).join("state.json")))));
             // First run of a release build: turn on start with Windows (can be turned off in the tray)
-            if !cfg!(debug_assertions) && !h.state::<SavedState>().0.lock().unwrap().autostart_asked {
+            if !cfg!(debug_assertions) && !h.state::<SavedState>().read(|s| s.autostart_asked) {
                 let _ = h.autolaunch().enable();
-                h.state::<SavedState>().0.lock().unwrap().autostart_asked = true;
+                h.state::<SavedState>().write(|s| s.autostart_asked = true);
                 save(&h);
             }
-            for i in 0..WIDGETS.len() {
-                create_widget(&h, i)?;
+            for k in &WIDGETS {
+                create_widget(&h, k)?;
             }
             desktop::keep_below_apps();
             build_tray(&h)?;
@@ -625,13 +697,9 @@ fn main() {
                 let mut last = String::new();
                 loop {
                     std::thread::sleep(Duration::from_secs(3));
-                    let now = format!("{:?}", {
-                        let st = h.state::<SavedState>();
-                        let s = st.0.lock().unwrap();
-                        let mut v: Vec<_> = s.pos.clone().into_iter().collect();
-                        v.sort();
-                        v
-                    });
+                    let mut pos: Vec<_> = h.state::<SavedState>().read(|s| s.pos.clone().into_iter().collect());
+                    pos.sort();
+                    let now = format!("{pos:?}");
                     if !last.is_empty() && now != last {
                         save(&h);
                     }
