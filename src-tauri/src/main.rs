@@ -435,6 +435,7 @@ fn show_settings(app: &AppHandle, page: &str) {
         let room = app.primary_monitor().ok().flatten().map_or(720.0, |m| m.size().height as f64 / m.scale_factor() - 110.0);
         let _ = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
             .title("Widgets")
+            .additional_browser_args(BROWSER)
             .initialization_script(format!("window.__PAGE = {};", serde_json::to_string(&page).unwrap()))
             .inner_size(780.0, room.min(680.0))
             .resizable(false)
@@ -793,6 +794,11 @@ fn on_menu(app: &AppHandle, id: &str) {
     }
 }
 
+/// How WebView2 runs. Every window must pass the same text.
+/// One process for all pages, and drawing without the graphics card, save about 120 MB with six widgets. Both were
+/// measured to be as smooth. The first part is what Tauri would pass by itself.
+const BROWSER: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --process-per-site --disable-gpu";
+
 /// `new`: it was not on the desktop just now, so it must not cover another widget
 fn create_widget(app: &AppHandle, id: &str, new: bool) -> tauri::Result<()> {
     let Some(k) = kind(id) else { return Ok(()) };
@@ -801,6 +807,7 @@ fn create_widget(app: &AppHandle, id: &str, new: bool) -> tauri::Result<()> {
     let others: Vec<Rect> = widget_rects(app).into_values().collect();
     let win = WebviewWindowBuilder::new(app, id, WebviewUrl::App("index.html".into()))
         .title(k.title)
+        .additional_browser_args(BROWSER)
         .inner_size(w as f64, h as f64)
         .decorations(false)
         .transparent(true)

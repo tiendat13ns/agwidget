@@ -32,7 +32,7 @@ async function reload() {
 
 // ---------- Frosted glass: redraw the part of the wallpaper behind the widget ----------
 const glass = document.getElementById('glass');
-let wp = null, bmp = null, wpId = '', dark;
+let wp = null, small = null, wpId = '', dark;
 
 async function loadWallpaper() {
   try {
@@ -42,20 +42,30 @@ async function loadWallpaper() {
     const full = await createImageBitmap(blob);
     // keep a small copy: it gets blurred anyway, and this saves RAM. Liquid glass is clearer, so it needs more.
     const k = Math.min(1, (look.material === 'liquid' ? 1440 : 640) / full.width);
-    bmp?.close();
-    bmp = await createImageBitmap(full, { resizeWidth: Math.round(full.width * k), resizeHeight: Math.round(full.height * k), resizeQuality: 'medium' });
+    const copy = new OffscreenCanvas(Math.round(full.width * k), Math.round(full.height * k)), g = copy.getContext('2d');
+    g.imageSmoothingQuality = 'medium';
+    g.drawImage(full, 0, 0, copy.width, copy.height);
     full.close();
-    wp = next; wpId = id;
+    small = await copy.convertToBlob({ type: 'image/jpeg', quality: .93 });
+    letGo(); wp = next; wpId = id;
     drawGlass();
   } catch { /* wallpaper unreadable: the tint layer still shows */ }
+}
+
+// The copy as pixels takes 5 MB, and is needed only while something moves. In between, only its file stays in memory.
+let pixels = null, rest = 0;
+function letGo() { pixels?.then(p => p.close(), () => {}); pixels = null; }
+function picture() {
+  clearTimeout(rest); rest = setTimeout(letGo, 5e3);
+  return pixels ||= createImageBitmap(small);
 }
 
 async function drawGlass() {
   // no blur: leave the window clear, so the real desktop shows through
   const liquid = look.material === 'liquid';
-  if (!bmp && liquid) wear({ ...look, opacity: Math.max(look.opacity, 65) });   // nothing to look through yet, or a plain color
-  if (!bmp || (!look.blur && !liquid)) { glass.width = glass.height = 1; return; }
-  const pos = await win.outerPosition(), dpr = devicePixelRatio;
+  if (!small && liquid) wear({ ...look, opacity: Math.max(look.opacity, 65) });   // nothing to look through yet, or a plain color
+  if (!small || (!look.blur && !liquid)) { glass.width = glass.height = 1; return; }
+  const bmp = await picture(), pos = await win.outerPosition(), dpr = devicePixelRatio;
   const w = innerWidth, h = innerHeight, [sx, sy, sw, sh] = wp.screen;
   let iw = sw, ih = sh;
   if (wp.fit !== 2) {
@@ -87,6 +97,7 @@ addEventListener('mousedown', e => {
   if (e.button !== 0 || e.target.closest('u')) return;
   down = e;
   document.body.classList.add('pressed');
+  if (small) picture();          // ready before the first move
 });
 addEventListener('mouseup', release);
 document.documentElement.addEventListener('mouseleave', release);

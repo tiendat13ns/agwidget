@@ -113,7 +113,10 @@ Later, if wanted: now playing, tasks from agnote, CPU and memory. Not planned: n
 
 ### 2.2 Memory
 - Hidden widgets without a window: moved to phase 1.5.
-- [ ] Target: three widgets in 130 MB or less, measured as private working set.
+- [x] Target: three widgets in 130 MB or less, measured as private working set. Six widgets now take 120 MB once settled, and 160 MB right after the start (before: 283 MB).
+- [x] All pages share one process (`--process-per-site`), and nothing is drawn by the graphics card (`--disable-gpu`). Settings stays above 120 frames per second on the development PC.
+- [x] A widget keeps the pixels of its wallpaper copy only while it moves.
+- [ ] Check on a slow PC that Settings is still smooth without the graphics card.
 
 ### 2.3 Claude usage on any PC
 Rules: no scraping and no reading of login tokens.
@@ -125,6 +128,7 @@ Rules: no scraping and no reading of login tokens.
 
 ### 2.4 Reliability
 - [ ] Test Explorer restart, sleep and wake, plugging in and removing a monitor, and different display scaling per monitor.
+- [ ] Reload the widgets if their shared process crashes, because now they all go blank together.
 - [ ] Clear messages for offline, expired token, and unknown username.
 
 ---
