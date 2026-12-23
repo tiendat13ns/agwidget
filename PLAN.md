@@ -119,6 +119,7 @@ Later, if wanted: now playing, tasks from agnote, CPU and memory. Not planned: n
 Rules: no scraping and no reading of login tokens.
 - [x] Official source: Claude Code hands plan limits to plugins with a hooks module ("mods"). They also run in the VS Code extension and the desktop app; the documentation of the status line, which has the same numbers, does not mention either.
 - [x] Connect and Disconnect buttons in Settings. They use Claude Code's own `claude plugin` commands and never edit its settings directly.
+- [x] Claude Code widget: messages per day, like the graph in `/stats`. Reads session files only while the widget is on the desktop, and keeps times, never text. The format of these files is not documented, so check it when Claude Code changes.
 - [ ] Try it on a second PC with a real account, from Connect to the first numbers.
 - [ ] Find the Claude Code inside the Claude desktop app, for people who have only that.
 

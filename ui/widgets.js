@@ -3,9 +3,9 @@
 const Widgets = (() => {
   const { invoke } = window.__TAURI__.core;
   // the size at which text is 12 px
-  const BASE = { claude: [340, 176], github: [340, 176], gitlab: [340, 176], clock: [162, 162], battery: [162, 162],
+  const BASE = { claude: [340, 176], code: [340, 176], github: [340, 176], gitlab: [340, 176], clock: [162, 162], battery: [162, 162],
     photo: [340, 226], calendar: [300, 240], countdown: [162, 162], weather: [340, 176] };
-  const TITLES = { claude: 'Claude', github: 'GitHub', gitlab: 'GitLab', clock: 'Clock', battery: 'Battery',
+  const TITLES = { claude: 'Claude', code: 'Claude Code', github: 'GitHub', gitlab: 'GitLab', clock: 'Clock', battery: 'Battery',
     photo: 'Photo', calendar: 'Calendar', countdown: 'Countdown', weather: 'Weather' };
   // options of a new widget; saved ones are laid over these
   const OPTIONS = {
@@ -78,7 +78,7 @@ const Widgets = (() => {
     contributions(kind, { data, error }, b) {
       const link = '<u data-settings>Settings</u>';
       if (error === 'config') return note(kind, `No account yet. Add it in ${link}.`);
-      const problem = { user: `No such user. Check the name in ${link}.`, token: `The token was rejected. Add a new one in ${link}.`, offline: 'No connection. Trying again soon.' }[error];
+      const problem = { missing: 'No Claude Code sessions on this PC yet.', user: `No such user. Check the name in ${link}.`, token: `The token was rejected. Add a new one in ${link}.`, offline: 'No connection. Trying again soon.' }[error];
       if (!data) return note(kind, problem || (error ? `Could not load (${esc(error)}).` : 'Loading…'));
       const { days, at } = data;
       if (kind === 'gitlab' && !Object.keys(days).length) return note(kind, problem || `No public activity. To count private projects, add a token in ${link}.`);
@@ -93,12 +93,12 @@ const Widgets = (() => {
       const today = new Date(), count = d => days[key(d)]?.[0] || 0;
       let cells = '';
       for (let d = addDays(today, -today.getDay() - 7 * (weeks - 1)); d <= today; d = addDays(d, 1))   // weeks start on Sunday, like GitHub
-        cells += `<i data-l="${days[key(d)]?.[1] || 0}" title="${md(d)}: ${plural(count(d), 'contribution')}"></i>`;
+        cells += `<i data-l="${days[key(d)]?.[1] || 0}" title="${md(d)}: ${plural(count(d), kind === 'code' ? 'message' : 'contribution')}"></i>`;
       let streak = 0;
       for (let d = count(today) ? today : addDays(today, -1); count(d); d = addDays(d, -1)) streak++;
       const total = Object.values(days).reduce((s, [n]) => s + n, 0).toLocaleString('en');
       const right = { token: 'token expired', offline: `offline since ${hm(new Date(at))}` }[error] || (error ? 'could not refresh' : `Streak <b>${plural(streak, 'day')}</b>`);
-      return `<header><h1>${TITLES[kind]}</h1><span class="mut"><b>${total}</b> ${b.w < 15 * b.em ? 'a year' : 'in the last year'}</span></header>
+      return `<header><h1>${TITLES[kind]}</h1><span class="mut"><b>${total}</b> ${kind === 'code' ? 'messages' : b.w < 15 * b.em ? 'a year' : 'in the last year'}</span></header>
         <div class="grid" style="--cell:${cell}px;--gap:${gap}px;justify-content:${full ? 'space-between' : 'center'}">${cells}</div>
         <footer class="mut"><span>Today <b>${count(today)}</b></span><span>${right}</span></footer>`;
     },
@@ -226,6 +226,14 @@ const Widgets = (() => {
       const days = {};
       for (const [d, n] of Object.entries(counts)) days[d] = [n, n < 1 ? 0 : n < 10 ? 1 : n < 20 ? 2 : n < 30 ? 3 : 4];
       return days;
+    },
+    // [half hours since 1970, count] -> count per local day; the level compares a day with the other active days
+    code(times) {
+      const counts = {}, days = {}, first = key(addDays(new Date(), -366));
+      for (const [t, n] of times) { const k = key(new Date(t * 1800e3)); if (k >= first) counts[k] = (counts[k] || 0) + n; }
+      const all = Object.values(counts).sort((a, b) => a - b), at = q => all[Math.floor((all.length - 1) * q)];
+      for (const [d, n] of Object.entries(counts)) days[d] = [n, n > at(.75) ? 4 : n > at(.5) ? 3 : n > at(.25) ? 2 : 1];
+      return days;
     }
   };
   // all windows share localStorage, so each widget needs its own entry
@@ -256,6 +264,7 @@ const Widgets = (() => {
     const kind = kindOf(id);
     try {
       if (kind === 'claude') return { data: JSON.parse(await invoke('claude_usage')) };
+      if (kind === 'code') return { data: { days: parse.code(await invoke('claude_activity')), at: Date.now() } };
       if (kind === 'battery') return { data: await invoke('battery') };
       if (kind === 'photo') return { data: await photo(id, options) };
       if (!REMOTE.includes(kind)) return {};

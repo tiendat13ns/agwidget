@@ -43,9 +43,13 @@ pub fn usage() -> Result<String, String> {
     Err("unreadable".into())
 }
 
+/// Where Claude Code keeps its settings and sessions
+pub fn folder() -> Option<PathBuf> {
+    var("CLAUDE_CONFIG_DIR").or_else(|| Some(var("USERPROFILE")?.join(".claude")))
+}
+
 pub fn connected() -> bool {
-    let settings = var("CLAUDE_CONFIG_DIR").or_else(|| Some(var("USERPROFILE")?.join(".claude"))).map(|d| d.join("settings.json"));
-    settings.and_then(|p| fs::read_to_string(p).ok()).is_some_and(|s| is_enabled(&s))
+    folder().and_then(|d| fs::read_to_string(d.join("settings.json")).ok()).is_some_and(|s| is_enabled(&s))
 }
 
 fn is_enabled(settings: &str) -> bool {

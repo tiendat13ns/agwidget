@@ -23,6 +23,7 @@ function fill(i, text) {
 // ---------- Pictures in the list ----------
 const GLYPHS = {
   claude: '<path d="M4 15a8 8 0 1 1 16 0"/><path d="M12 15l3.500-4.500"/>',
+  code: '<path d="M5 7l5 5-5 5M12.500 17H19"/>',
   github: '<path stroke-width="4.200" d="M6 6v.01M12 6v.01M18 6v.01M6 12v.01M12 12v.01M18 12v.01M6 18v.01M12 18v.01"/>',
   gitlab: '<circle cx="7" cy="6" r="2.200"/><circle cx="7" cy="18" r="2.200"/><circle cx="17.500" cy="13" r="2.200"/><path d="M7 8.200v7.600M7 8.200c0 3 3 4.800 8.300 4.800"/>',
   clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.500V12l3 2"/>',
@@ -102,6 +103,7 @@ function open(next) {
     extra.hidden = !Object.keys(optionsOf(id)).length;
     all('[data-kind]').forEach(e => { e.hidden = e.dataset.kind !== kind; });
     $('claudeStyle').hidden = $('claude').hidden = kind !== 'claude';
+    $('codeHint').hidden = kind !== 'code';
     $('colorRow').hidden = kind === 'photo';
     askRemove(false);
     showSize();
@@ -161,7 +163,7 @@ all('[name=claude_style]').forEach(r => r.addEventListener('change', () => {
 
 // ---------- Add and remove ----------
 const ABOUT = {
-  claude: 'Your 5-hour and weekly plan usage', github: 'Contribution graph, today and streak', gitlab: 'Contribution graph, today and streak',
+  claude: 'Your 5-hour and weekly plan usage', code: 'Messages you send each day, today and streak', github: 'Contribution graph, today and streak', gitlab: 'Contribution graph, today and streak',
   clock: 'Analog clock', battery: 'Charge and time left', photo: 'One photo, or a folder that changes over time',
   calendar: 'This month, with lunar dates if you like', countdown: 'Days until an exam, a trip or a birthday', weather: 'Now and the next days, for any city'
 };
@@ -188,7 +190,7 @@ function example(name) {
   })) });
   return {
     claude: { data: { updatedAt: new Date(), limits: [{ kind: 'five_hour', percentUsed: 38, resetsAt: new Date(Date.now() + 9e6) }, { kind: 'seven_day', percentUsed: 64, resetsAt: new Date(Date.now() + 2e8) }] } },
-    github: { data: graph(12.9898) }, gitlab: { data: graph(78.233) }, battery: { data: { percent: 82, plugged: false, charging: false, seconds_left: 17400 } },
+    code: { data: graph(41.417) }, github: { data: graph(12.9898) }, gitlab: { data: graph(78.233) }, battery: { data: { percent: 82, plugged: false, charging: false, seconds_left: 17400 } },
     photo: { data: picture.url ? picture : null },
     weather: { data: { at: Date.now(), now: { temp: 24, code: 2, day: 1 }, days: [0, 61, 2, 0, 3, 95].map((code, i) => ({ date: inDays(i), code, max: 27 - i % 3, min: 19 - i % 2 })) } }
   }[name] || {};
@@ -372,13 +374,13 @@ const PALETTES = {
   Forest: ['#8bab3f', '#2f9e63', '#1c8f8a', '#8bab3f', '#2f9e63'],
   Mono: Array(5).fill('#8f8c97')
 };
-const SLOT = { claude: 0, github: 1, gitlab: 2, clock: 3, battery: 4, photo: 0, calendar: 0, countdown: 2, weather: 1 };
+const SLOT = { claude: 0, code: 0, github: 1, gitlab: 2, clock: 3, battery: 4, photo: 0, calendar: 0, countdown: 2, weather: 1 };
 const palette = name => PALETTES[name] ? Object.fromEntries(KINDS.map(k => [k, PALETTES[name][SLOT[k]]])) : {};
 const same = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => a[k] === b[k]);
 for (const name in PALETTES) {
   const b = document.createElement('button'), dots = document.createElement('span');
   b.type = 'button'; b.dataset.palette = name; dots.className = 'dots';
-  KINDS.slice(0, 3).forEach((k, i) => { const d = document.createElement('i'); d.style.background = palette(name)[k] || Look.color(Look.DEFAULTS, k); dots.append(d); });
+  ['claude', 'github', 'gitlab'].forEach(k => { const d = document.createElement('i'); d.style.background = palette(name)[k] || Look.color(Look.DEFAULTS, k); dots.append(d); });
   b.append(dots, name);
   b.addEventListener('click', () => change({ colors: palette(name) }, true));
   $('palettes').append(b);

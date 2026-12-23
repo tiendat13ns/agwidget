@@ -142,3 +142,4 @@ input[type=range]:active::-webkit-slider-thumb { scale: 1.45; background: #fffff
 output { width: 44px; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition-property: opacity, color, background !important; } }
 .hint .link { font-size: inherit; color: var(--text); }
+main, html { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 25%, transparent) transparent; }

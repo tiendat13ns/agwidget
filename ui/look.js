@@ -2,7 +2,7 @@
 const Look = (() => {
   const DEFAULTS = { theme: 'auto', tint: '', opacity: 68, blur: 18, radius: 22, colors: {}, claude_style: 'rings', material: 'frosted' };
   // [light, dark]
-  const COLORS = { claude: ['#d9683f', '#e07a53'], github: ['#22a84f', '#3fdc72'], gitlab: ['#7a5cf0', '#a48bff'],
+  const COLORS = { claude: ['#d9683f', '#e07a53'], code: ['#d9683f', '#e07a53'], github: ['#22a84f', '#3fdc72'], gitlab: ['#7a5cf0', '#a48bff'],
     clock: ['#f5921e', '#f5921e'], battery: ['#22a84f', '#3fdc72'],
     photo: ['#8a1fd6', '#b983ff'], calendar: ['#d9303e', '#ff4d55'], countdown: ['#8a1fd6', '#c08bff'], weather: ['#1f7fe0', '#63b3ff'] };
   const mq = matchMedia('(prefers-color-scheme: dark)');

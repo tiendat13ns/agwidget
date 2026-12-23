@@ -140,5 +140,5 @@ setInterval(loadWallpaper, 20e3);
   if (remote) setInterval(() => { if (Date.now() - loadedAt > 30 * 60e3) reload(); }, 60e3);
   else if (kind === 'photo') setInterval(() => { if (turn !== Widgets.turn(options)) reload(); }, 20e3);
   else if (kind === 'calendar' || kind === 'countdown') setInterval(render, 20e3);
-  else setInterval(reload, kind === 'battery' ? 5e3 : 10e3);
+  else setInterval(reload, { battery: 5e3, code: 30e3 }[kind] || 10e3);
 })();

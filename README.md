@@ -9,6 +9,7 @@ Small Mac-style widgets that live on the Windows desktop, just above the wallpap
 | Widget | Shows | Needs |
 |---|---|---|
 | Claude | 5-hour and weekly plan usage, as rings or bars | Claude Code 2.1.292 or later, in a terminal or an editor, and a plan with usage limits such as Pro or Max |
+| Claude Code | Graph of the messages you send each day, today, streak | Claude Code on this PC |
 | GitHub | Contribution graph, today, streak | Your username |
 | GitLab | Contribution graph, today, streak | Address and username; a `read_user` token to count private projects |
 | Clock | Analog clock | Nothing |
@@ -33,6 +34,8 @@ Add and remove widgets in Settings. Photo, Countdown and Weather can be added mo
 Open the Claude widget in Settings and press **Connect**. This adds a small plugin, [claude-plugin](claude-plugin), to your Claude Code. Claude Code gives the plugin your 5-hour and weekly percentages, and the plugin saves them in `~/.claude/usage-status.json`, where the widget reads them. It reads no chats and no login, and uses no network. **Disconnect** removes the plugin and the file.
 
 The numbers appear after your next message in a new Claude Code session, and change only while you use Claude Code on this PC.
+
+The **Claude Code** widget needs no plugin. While it is on the desktop, the app goes through the session files in `~/.claude/projects` and counts the messages you sent. It keeps only a number and the half hour of each message, in `activity.json` next to its settings, so the graph outlives the sessions that Claude Code deletes after 30 days.
 
 ## Privacy
 
@@ -61,6 +64,7 @@ This builds `app\widgets.exe` and starts it. Add `-Clean` to delete the temporar
 | `ui/settings.*` | The Settings window |
 | `src-tauri/src/main.rs` | Windows, tray, saved state, data requests |
 | `src-tauri/src/claude.rs`, `claude-plugin/` | Connects to Claude Code, and the plugin that hands over the plan usage |
+| `src-tauri/src/activity.rs` | Counts the messages in Claude Code's session files |
 | `src-tauri/src/layout.rs` | Snapping, finding a free spot, and moving neighbors when a widget is resized; pure and unit-tested |
 | `src-tauri/src/desktop.rs` | Windows API calls: pinning to the desktop, wallpaper, credentials, battery |
 

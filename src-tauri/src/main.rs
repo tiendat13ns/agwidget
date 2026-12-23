@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod activity;
 mod claude;
 mod desktop;
 mod layout;
@@ -33,8 +34,9 @@ struct Kind {
     many: bool,
 }
 
-const KINDS: [Kind; 9] = [
+const KINDS: [Kind; 10] = [
     Kind { name: "claude", title: "Claude", size: (340, 176), width: (160, 520), height: (110, 360), many: false },
+    Kind { name: "code", title: "Claude Code", size: (340, 176), width: (200, 900), height: (130, 320), many: false },
     Kind { name: "github", title: "GitHub", size: (340, 176), width: (200, 900), height: (130, 320), many: false },
     Kind { name: "gitlab", title: "GitLab", size: (340, 176), width: (200, 900), height: (130, 320), many: false },
     Kind { name: "clock", title: "Clock", size: (162, 162), width: (120, 400), height: (120, 400), many: false },
@@ -226,6 +228,7 @@ fn profile_url(c: &Config, kind: &str) -> Option<String> {
             Some(format!("{base}/{}", c.gitlab_user))
         }
         "claude" => Some("https://claude.ai/settings/usage".into()),
+        "code" => Some("https://claude.ai/code".into()),
         "clock" => Some("ms-clock:".into()),
         "battery" => Some("ms-settings:powersleep".into()),
         "calendar" => Some("outlookcal:".into()),
@@ -236,6 +239,13 @@ fn profile_url(c: &Config, kind: &str) -> Option<String> {
 #[tauri::command(async)]
 fn claude_usage() -> Result<String, String> {
     claude::usage()
+}
+
+/// When messages were sent in Claude Code on this PC: [half hours since 1970, count]
+#[tauri::command(async)]
+fn claude_activity(app: AppHandle) -> Result<Vec<(u32, u32)>, String> {
+    let sessions = claude::folder().ok_or("missing")?.join("projects");
+    activity::activity(&sessions, &dir(&app).join("activity.json"))
 }
 
 /// (our plugin is on, Claude Code is on this PC)
@@ -876,7 +886,7 @@ fn main() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .on_menu_event(|app, e| on_menu(app, e.id().as_ref()))
         .invoke_handler(tauri::generate_handler![
-            claude_usage, claude_state, claude_connect, battery, contributions, open_page, wallpaper, wallpaper_image, open_settings, open_token_page,
+            claude_usage, claude_activity, claude_state, claude_connect, battery, contributions, open_page, wallpaper, wallpaper_image, open_settings, open_token_page,
             get_settings, save_accounts, remove_token, set_visible, add_widget, remove_widget, set_autostart, reset_layout,
             get_options, set_options, photo, pick_photo, weather, find_city,
             get_look, set_look, set_size, set_locked, start_drag, widget_menu
