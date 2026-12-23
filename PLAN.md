@@ -142,7 +142,7 @@ Rules: no scraping and no reading of login tokens.
 - [ ] Take the Claude Code plugin out when the app is uninstalled.
 - [ ] Vietnamese and English interface.
 - [x] README like agnote's, with screenshots made from sample data.
-- [ ] First GitHub release, v0.4.0.
+- [x] First GitHub release, v0.4.0 (2026-12-23).
 
 An unsigned installer triggers a Windows SmartScreen warning. The README explains it; a certificate can come later.
 

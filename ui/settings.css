@@ -153,7 +153,9 @@ input[type=range] { flex: 1; margin-left: auto; max-width: 340px; appearance: no
   background: linear-gradient(to right, var(--acc) var(--v, 50%), var(--off) var(--v, 50%)); }
 input[type=range]::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: var(--lift); transition: scale .3s var(--spring), background .15s, box-shadow .15s; }
 input[type=range]:active::-webkit-slider-thumb { scale: 1.45; background: #ffffff40; box-shadow: var(--drop); }
-output { width: 44px; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+input.num { height: 26px; width: 48px; margin-right: -7px; padding: 2px 6px; border: 1px solid transparent; border-radius: 7px; background: none; font: inherit; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+input.num:hover { background: var(--field); }
+input.num:focus { background: var(--field); border-color: var(--acc); color: var(--text); outline: none; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition-property: opacity, color, background !important; } }
 .hint .link { font-size: inherit; color: var(--text); }
 main, html, .scroll { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 25%, transparent) transparent; }

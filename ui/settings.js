@@ -13,8 +13,27 @@ const live = (el, run) => { el.addEventListener('input', () => run(false)); el.a
 // paint the filled part of a slider and its value
 function fill(i, text) {
   i.style.setProperty('--v', `${(i.value - i.min) / (i.max - i.min) * 100}%`);
-  i.nextElementSibling.textContent = text;
+  i.nextElementSibling.value = text;
 }
+// the value can also be typed: Enter or leaving the field moves the slider there, Escape keeps the old value
+all('.num').forEach(n => {
+  const slider = n.previousElementSibling;
+  let old = '';
+  const set = v => {
+    if (Number.isNaN(v)) { n.value = old; return; }
+    slider.value = v;             // the slider keeps it between its limits
+    slider.dispatchEvent(new Event('change'));
+    old = n.value;
+  };
+  n.addEventListener('focus', () => { old = n.value; n.title = `${slider.min} to ${slider.max}`; n.select(); });
+  n.addEventListener('mouseup', e => { if (n.value === old && n.selectionStart === n.selectionEnd) n.select(); });
+  n.addEventListener('change', () => set(parseInt(n.value, 10)));
+  n.addEventListener('keydown', e => {
+    if (e.key === 'Enter') n.blur();
+    else if (e.key === 'Escape') { n.value = old; n.blur(); }
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); set((parseInt(n.value, 10) || 0) + (e.key === 'ArrowUp' ? 1 : -1)); }
+  });
+});
 
 const optionsOf = id => Widgets.optionsOf(id, S.options[id]);
 // the name in the list: what it shows, if that says more than the kind

@@ -37,8 +37,8 @@
             <label><input type="radio" name="claude_style" value="bars">Bars</label>
           </span>
         </div>
-        <label class="row">Width<input type="range" id="width"><output></output></label>
-        <label class="row">Height<input type="range" id="height"><output></output></label>
+        <label class="row">Width<input type="range" id="width"><input class="num" inputmode="numeric" maxlength="4" aria-label="Width in pixels"></label>
+        <label class="row">Height<input type="range" id="height"><input class="num" inputmode="numeric" maxlength="4" aria-label="Height in pixels"></label>
         <label class="row" id="colorRow">Color<input type="color" id="color"></label>
       </section>
 
@@ -108,9 +108,9 @@
             <label><input type="radio" name="material" value="liquid">Liquid</label>
           </span>
         </div>
-        <label class="row">Opacity<input type="range" data-look="opacity" min="0" max="100" step="2"><output></output></label>
-        <label class="row">Blur<input type="range" data-look="blur" min="0" max="40" step="2"><output></output></label>
-        <label class="row">Corners<input type="range" data-look="radius" min="0" max="40" step="1"><output></output></label>
+        <label class="row">Opacity<input type="range" data-look="opacity" min="0" max="100"><input class="num" inputmode="numeric" maxlength="4" aria-label="Opacity in percent"></label>
+        <label class="row">Blur<input type="range" data-look="blur" min="0" max="40"><input class="num" inputmode="numeric" maxlength="4" aria-label="Blur"></label>
+        <label class="row">Corners<input type="range" data-look="radius" min="0" max="40"><input class="num" inputmode="numeric" maxlength="4" aria-label="Corners"></label>
       </section>
     </div>
 
