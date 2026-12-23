@@ -4139,6 +4139,7 @@ dependencies = [
  "tauri-plugin-autostart",
  "tauri-plugin-single-instance",
  "ureq",
+ "webview2-com",
  "windows 0.101.0",
 ]
 

@@ -1,16 +1,25 @@
 //! Direct Windows calls: pin windows to the desktop, find the wallpaper, open links.
 use crate::layout::{self, Rect};
 use serde::Serialize;
-use std::{cell::Cell, sync::Mutex, time::Duration};
+use std::{
+    cell::Cell,
+    sync::{
+        atomic::{AtomicU64, Ordering::Relaxed},
+        Mutex,
+    },
+    time::{Duration, Instant},
+};
 use windows::{
     core::{w, HSTRING, PCWSTR, PWSTR},
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST},
         Security::Credentials::{
             CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC,
         },
         System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
+        System::SystemInformation::GetTickCount64,
+        System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE},
         System::Com::{
             CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED,
         },
@@ -70,11 +79,24 @@ fn window_rect(h: HWND) -> Rect {
 /// Where the mouse was pressed inside the widget. The drag starts a moment later, when the mouse has already moved on.
 pub static PRESSED: Mutex<Option<(i32, i32)>> = Mutex::new(None);
 
+/// Until when window moves come from the user's drag, in milliseconds since Windows started
+static DRAG_UNTIL: AtomicU64 = AtomicU64::new(0);
+
+/// Windows also moves widgets by itself, when a monitor is unplugged. Those places must not be remembered.
+pub fn dragging() -> bool {
+    unsafe { GetTickCount64() < DRAG_UNTIL.load(Relaxed) }
+}
+
 /// Window procedure hook: while a widget is dragged, pull it to screen edges and other widgets. Alt turns this off.
 unsafe extern "system" fn snap_while_dragging(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
     // where inside the window the mouse grabbed it; positions are computed from the mouse, or a snapped window would stick
     thread_local!(static GRAB: Cell<(i32, i32)> = const { Cell::new((0, 0)) });
     unsafe {
+        match msg {
+            WM_ENTERSIZEMOVE => DRAG_UNTIL.store(u64::MAX, Relaxed),
+            WM_EXITSIZEMOVE => DRAG_UNTIL.store(GetTickCount64() + 500, Relaxed), // the last move may be reported late
+            _ => {}
+        }
         if msg == WM_ENTERSIZEMOVE || msg == WM_MOVING {
             let mut mouse = POINT::default();
             if GetCursorPos(&mut mouse).is_ok() {
@@ -133,9 +155,10 @@ pub fn keep_below_apps() {
 }
 
 /// The widgets belong to the desktop window, so if this app froze, Explorer's desktop would freeze with it.
-/// Quit when a widget has not answered three times in a row (about 10 seconds).
-pub fn exit_if_frozen() {
-    std::thread::spawn(|| {
+/// Start again when a widget has not answered three times in a row (about 10 seconds).
+pub fn restart_if_frozen() {
+    let start = Instant::now();
+    std::thread::spawn(move || {
         let mut missed = 0;
         while missed < 3 {
             std::thread::sleep(Duration::from_secs(1));
@@ -144,8 +167,28 @@ pub fn exit_if_frozen() {
             let ok = unsafe { SendMessageTimeoutW(hwnd(h), WM_NULL, WPARAM(0), LPARAM(0), SMTO_NORMAL, 2500, None) };
             missed = if ok.0 == 0 { missed + 1 } else { 0 };
         }
+        // not when it froze right after the start: it would only freeze again and again
+        if start.elapsed() > Duration::from_secs(120) {
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = std::process::Command::new(exe).args([AFTER, &std::process::id().to_string()]).spawn();
+            }
+        }
         std::process::exit(1);
     });
+}
+
+const AFTER: &str = "--after";
+
+/// Started by an app that is about to end: wait for that, because only one may run
+pub fn wait_for_old_app() {
+    let mut args = std::env::args().skip_while(|a| a != AFTER).skip(1);
+    let Some(id) = args.next().and_then(|a| a.parse().ok()) else { return };
+    unsafe {
+        if let Ok(old) = OpenProcess(PROCESS_SYNCHRONIZE, false, id) {
+            WaitForSingleObject(old, 15_000);
+            let _ = CloseHandle(old);
+        }
+    }
 }
 
 pub fn show(h: isize) {

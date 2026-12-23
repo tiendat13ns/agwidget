@@ -5,7 +5,7 @@ const id = win.label, kind = Widgets.kindOf(id);
 const card = document.getElementById('w');
 const remote = Widgets.REMOTE.includes(kind);
 
-let look = Look.DEFAULTS, options = Widgets.optionsOf(id), state = {}, loadedAt = 0, turn = 0;
+let look = Look.DEFAULTS, options = Widgets.optionsOf(id), state = {}, triedAt = 0, turn = 0;
 const render = () => Widgets.paint(card, id, state, innerWidth, innerHeight, look, options);
 
 function applyLook(l) {
@@ -26,7 +26,7 @@ function wear(look) {
 async function reload() {
   turn = Widgets.turn(options);
   state = await Widgets.load(id, options);
-  if (!state.error) loadedAt = Date.now();
+  triedAt = Date.now();
   render();
 }
 
@@ -147,8 +147,13 @@ setInterval(loadWallpaper, 20e3);
     return;
   }
   reload();
-  // remote: every 30 minutes, or the next minute after an error. Photo: when it is time for the next one. Dates: a new day.
-  if (remote) setInterval(() => { if (Date.now() - loadedAt > 30 * 60e3) reload(); }, 60e3);
+  // remote: every 30 minutes, sooner after an error that can pass by itself. Photo: when it is time for the next one. Dates: a new day.
+  if (remote) {
+    // a wrong name or token stays wrong until it is changed, and that reloads at once
+    const minutes = e => !e || /^(user|token|config|http 4)/.test(e) ? 30 : e === 'offline' ? 1 : 5;
+    setInterval(() => { if (Date.now() - triedAt > minutes(state.error) * 60e3 - 2e3) reload(); }, 60e3);
+    addEventListener('online', () => { if (state.error === 'offline') setTimeout(reload, 3e3); });
+  }
   else if (kind === 'photo') setInterval(() => { if (turn !== Widgets.turn(options)) reload(); }, 20e3);
   else if (kind === 'calendar' || kind === 'countdown') setInterval(render, 20e3);
   else setInterval(reload, { battery: 5e3, code: 30e3 }[kind] || 10e3);

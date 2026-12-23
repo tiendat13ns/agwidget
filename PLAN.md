@@ -127,9 +127,10 @@ Rules: no scraping and no reading of login tokens.
 - [ ] Find the Claude Code inside the Claude desktop app, for people who have only that.
 
 ### 2.4 Reliability
-- [ ] Test Explorer restart, sleep and wake, plugging in and removing a monitor, and different display scaling per monitor.
-- [ ] Reload the widgets if their shared process crashes, because now they all go blank together.
-- [ ] Clear messages for offline, expired token, and unknown username.
+- [x] Pages are loaded again if their shared process crashes, and the app starts again if WebView2 itself crashes, the app freezes, or Explorer replaces the desktop. Tested by killing or freezing each part, in a throwaway profile.
+- [x] A widget on a missing monitor is shown on the main one, and goes back when its monitor returns. Only a drag by the user changes the remembered place.
+- [x] Clear messages for offline, expired token, and unknown username. Offline widgets try again every minute, and at once when the network is back.
+- [ ] Try by hand: a real Explorer restart, sleep and wake, a second monitor, and a different display scaling per monitor.
 
 ---
 
@@ -148,7 +149,7 @@ An unsigned installer triggers a Windows SmartScreen warning. Explain it in the 
 
 ## Working rules
 
-- **Protect the desktop.** Widgets belong to Explorer's desktop window, so a frozen app freezes the desktop. Never block the main thread and never take the same lock twice in one statement. Keep `exit_if_frozen`. Tests must stop the app if the desktop stops answering.
+- **Protect the desktop.** Widgets belong to Explorer's desktop window, so a frozen app freezes the desktop. Never block the main thread and never take the same lock twice in one statement. Keep `restart_if_frozen`. Tests must stop the app if the desktop stops answering.
 - **Glass.** In Settings only the sidebar and the controls are glass; content stays solid. Liquid glass must keep main text at 4.5:1 or better on any wallpaper. Small secondary text reaches 3.9:1 on the worst one (half black, half white); raise it to 4.5:1.
 - **Motion.** Springs without overshoot (`--spring` in `card.css`). Things leave the way they came, answer on the press, and can be interrupted. Follow the Windows settings for reduced motion, reduced transparency and contrast.
 - **Preview first.** Check UI changes in a browser with a stubbed `__TAURI__`, then build once.

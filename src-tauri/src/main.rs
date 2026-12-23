@@ -12,7 +12,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::Mutex,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
@@ -433,7 +433,7 @@ fn show_settings(app: &AppHandle, page: &str) {
     let (app, page) = (app.clone(), page.to_string());
     std::thread::spawn(move || {
         let room = app.primary_monitor().ok().flatten().map_or(720.0, |m| m.size().height as f64 / m.scale_factor() - 110.0);
-        let _ = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
+        let win = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
             .title("Widgets")
             .additional_browser_args(BROWSER)
             .initialization_script(format!("window.__PAGE = {};", serde_json::to_string(&page).unwrap()))
@@ -442,6 +442,9 @@ fn show_settings(app: &AppHandle, page: &str) {
             .maximizable(false)
             .center()
             .build();
+        if let Ok(w) = win {
+            revive(&w);
+        }
     });
 }
 
@@ -671,10 +674,13 @@ fn resize(app: &AppHandle, id: &str, start: &HashMap<String, Rect>) -> tauri::Re
     let rects: Vec<Rect> = others.iter().map(|(_, r)| **r).collect();
     let (mine, moved) = layout::arrange(me, size, &rects, screen);
     win.set_size(PhysicalSize::new(size.0, size.1))?;
+    let st = app.state::<SavedState>();
     win.set_position(PhysicalPosition::new(mine.0, mine.1))?;
+    st.write(|s| s.pos.insert(id.into(), mine));
     for ((label, _), (x, y)) in others.iter().zip(moved) {
         if let Some(o) = app.get_webview_window(label) {
             o.set_position(PhysicalPosition::new(x, y))?;
+            st.write(|s| s.pos.insert(label.to_string(), (x, y)));
         }
     }
     Ok(())
@@ -702,6 +708,7 @@ fn reset_layout(app: AppHandle) -> Result<(), String> {
         let Some((size, (x, y))) = free_spot(&app, k.size, &placed) else { continue };
         let _ = w.set_size(PhysicalSize::new(size.0, size.1));
         let _ = w.set_position(PhysicalPosition::new(x, y));
+        app.state::<SavedState>().write(|s| s.pos.insert(id.clone(), (x, y)));
         placed.push([x, y, size.0, size.1]);
     }
     changed(&app);
@@ -737,11 +744,64 @@ async fn wallpaper_image(window: WebviewWindow) -> Result<tauri::ipc::Response, 
     fs::read(&w.path).map(tauri::ipc::Response::new).map_err(|e| e.to_string())
 }
 
-fn on_screen(win: &WebviewWindow, (x, y): (i32, i32)) -> bool {
-    win.available_monitors().unwrap_or_default().iter().any(|m| {
+/// Every monitor, and its scale in percent
+fn monitors(app: &AppHandle) -> Vec<(Rect, i32)> {
+    let one = |m: &tauri::Monitor| {
         let (p, s) = (m.position(), m.size());
-        x + 60 > p.x && y + 20 > p.y && x + 60 < p.x + s.width as i32 && y + 60 < p.y + s.height as i32
-    })
+        ([p.x, p.y, s.width as i32, s.height as i32], (m.scale_factor() * 100.0) as i32)
+    };
+    app.available_monitors().unwrap_or_default().iter().map(one).collect()
+}
+
+/// A monitor was plugged in or unplugged, or its size or scale changed. The remembered places stay as they are.
+fn settle(app: &AppHandle) {
+    let _one = CHANGING.lock().unwrap();
+    let Some(main) = app.primary_monitor().ok().flatten() else { return };
+    let area = main.work_area();
+    let area = [area.position.x, area.position.y, area.size.width as i32, area.size.height as i32];
+    let screens: Vec<Rect> = monitors(app).into_iter().map(|m| m.0).collect();
+    let mut now: Vec<_> = widget_rects(app).into_iter().collect();
+    now.sort();
+    let homes = app.state::<SavedState>().read(|s| s.pos.clone());
+    let widgets: Vec<_> = now.iter().map(|(id, r)| (homes.get(id).copied().unwrap_or((r[0], r[1])), (r[2], r[3]))).collect();
+    let gap = (GAP * main.scale_factor()).round() as i32;
+    for ((id, r), (x, y)) in now.iter().zip(layout::settle(&widgets, &screens, area, gap)) {
+        if let Some(w) = app.get_webview_window(id).filter(|_| (r[0], r[1]) != (x, y)) {
+            let _ = w.set_position(PhysicalPosition::new(x, y));
+        }
+    }
+}
+
+/// When the web process behind a window ends, its page goes blank: load it again.
+fn revive(win: &WebviewWindow) {
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*, ProcessFailedEventHandler};
+    let (w, last) = (win.clone(), Mutex::new(None::<Instant>));
+    let _ = win.with_webview(move |page| unsafe {
+        let Ok(core) = page.controller().CoreWebView2() else { return };
+        let failed = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            if let Some(a) = args {
+                a.ProcessFailedKind(&mut kind)?;
+            }
+            // at once, but slowly when it keeps happening
+            let again = last.lock().unwrap().replace(Instant::now()).is_some_and(|t| t.elapsed() < Duration::from_secs(60));
+            let (w, wait) = (w.clone(), Duration::from_millis(if again { 30_000 } else { 500 }));
+            if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+                std::thread::spawn(move || {
+                    std::thread::sleep(wait);
+                    let _ = w.reload();
+                });
+            } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
+                // nothing can be drawn any more; every window reports it, but the first restart ends the app
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(2));
+                    w.app_handle().restart();
+                });
+            }
+            Ok(())
+        }));
+        let _ = core.add_ProcessFailed(&failed, &mut 0);
+    });
 }
 
 /// Async commands: both calls below run a Windows loop until the mouse is released or the menu closes
@@ -824,19 +884,28 @@ fn create_widget(app: &AppHandle, id: &str, new: bool) -> tauri::Result<()> {
     let covers = |(x, y): (i32, i32)| {
         spot.is_some_and(|((w, h), _)| others.iter().any(|o| layout::touches(&[x, y, w, h], o)))
     };
+    let screens: Vec<Rect> = monitors(app).into_iter().map(|m| m.0).collect();
     let pos = st
         .read(|s| s.pos.get(id).copied())
-        .filter(|&p| on_screen(&win, p) && !(new && covers(p)))
+        .filter(|&p| layout::visible(p, &screens) && !(new && covers(p)))
         .or(spot.map(|(_, p)| p));
     if let Some((x, y)) = pos {
         win.set_position(PhysicalPosition::new(x, y))?;
-        st.write(|s| s.pos.insert(id.into(), (x, y)));
+        // a place on a monitor that is not there now stays remembered
+        st.write(|s| {
+            if new || !s.pos.contains_key(id) {
+                s.pos.insert(id.into(), (x, y));
+            }
+        });
     }
+    revive(&win);
 
     let (a, w) = (app.clone(), win.clone());
     win.on_window_event(move |e| match e {
         WindowEvent::Moved(p) => {
-            a.state::<SavedState>().write(|s| s.pos.insert(w.label().into(), (p.x, p.y)));
+            if desktop::dragging() {
+                a.state::<SavedState>().write(|s| s.pos.insert(w.label().into(), (p.x, p.y)));
+            }
             let _ = w.emit_to(w.label(), "moved", ());
         }
         // Alt+F4 must not close a widget; quit from the tray icon
@@ -888,6 +957,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn main() {
+    desktop::wait_for_old_app();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show_settings(app, "")))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
@@ -915,14 +985,22 @@ fn main() {
             let plugin = dir(&h).join("claude-plugin");
             std::thread::spawn(move || if claude::connected() && plugin.is_dir() { claude::write_plugin(&plugin) } else { Ok(()) });
             build_tray(&h)?;
-            desktop::exit_if_frozen();
+            desktop::restart_if_frozen();
 
-            // Save positions when they change; restart if Explorer restarts (the old desktop window takes the widgets with it)
+            // Save positions when they change; put widgets back when monitors change; restart if Explorer restarts (the old desktop window takes the widgets with it)
             std::thread::spawn(move || {
                 let desk = desktop::progman();
                 let mut last = String::new();
+                let mut screens = [monitors(&h), monitors(&h)]; // settled for, and seen last time
                 loop {
                     std::thread::sleep(Duration::from_secs(3));
+                    let now = monitors(&h);
+                    // none while the PC sleeps; twice the same, because a change comes in steps
+                    if !now.is_empty() && now == screens[1] && now != screens[0] {
+                        settle(&h);
+                        screens[0] = now.clone();
+                    }
+                    screens[1] = now;
                     let mut pos: Vec<_> = h.state::<SavedState>().read(|s| s.pos.clone().into_iter().collect());
                     pos.sort();
                     let now = format!("{pos:?}");

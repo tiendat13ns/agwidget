@@ -63,6 +63,36 @@ pub fn place(size: (i32, i32), others: &[Rect], screen: Rect, gap: i32) -> (i32,
     spots.into_iter().find(free).unwrap_or((sx + gap, sy + gap))
 }
 
+/// Is enough of a widget at `pos` visible to grab it?
+pub fn visible((x, y): (i32, i32), monitors: &[Rect]) -> bool {
+    monitors.iter().any(|m| x + 60 > m[0] && y + 20 > m[1] && x + 60 < m[0] + m[2] && y + 60 < m[1] + m[3])
+}
+
+/// Where widgets go after monitors changed, given the place the user chose for each and its size.
+/// A widget goes back to its place if a monitor is there, else to a free spot on `main`.
+pub fn settle(widgets: &[((i32, i32), (i32, i32))], monitors: &[Rect], main: Rect, gap: i32) -> Vec<(i32, i32)> {
+    let mut placed: Vec<Rect> = Vec::new();
+    let mut result: Vec<_> = widgets
+        .iter()
+        .map(|&(home, size)| {
+            let m = monitors.iter().find(|m| visible(home, std::slice::from_ref(*m)))?;
+            let (x, y) = keep_inside(home, size, m);
+            let me = [x, y, size.0, size.1];
+            if placed.iter().any(|p| touches(p, &me)) {
+                return None; // the scale changed, and a neighbor now needs this space
+            }
+            placed.push(me);
+            Some((x, y))
+        })
+        .collect();
+    for (spot, &(_, size)) in result.iter_mut().zip(widgets).filter(|(s, _)| s.is_none()) {
+        let (x, y) = place(size, &placed, main, gap);
+        placed.push([x, y, size.0, size.1]);
+        *spot = Some((x, y));
+    }
+    result.into_iter().flatten().collect()
+}
+
 /// While dragging: pull `me` to the screen edges, and to the edges of other widgets, when it is within `near` pixels.
 /// `gap` is the space kept to a screen edge or between neighbors.
 pub fn snap(me: Rect, screen: Rect, others: &[Rect], gap: i32, near: i32) -> (i32, i32) {
@@ -91,6 +121,28 @@ mod tests {
         let (me, others) = arrange(STACK[0], (500, 276), &STACK[1..], SCREEN);
         assert_eq!(me, (1404, 16));
         assert_eq!(others, [(1564, 308), (1564, 500)]);
+    }
+
+    #[test]
+    fn unplugging_a_monitor_moves_only_its_widgets_and_plugging_it_in_brings_them_back() {
+        let second = [1920, 0, 2560, 1440];
+        let widgets = [((1564, 16), (340, 176)), ((3000, 700), (340, 176)), ((2000, 16), (162, 162))];
+        let alone = settle(&widgets, &[SCREEN], SCREEN, 16);
+        assert_eq!(alone[0], (1564, 16));
+        let rects: Vec<Rect> = alone.iter().zip(&widgets).map(|(p, w)| [p.0, p.1, w.1 .0, w.1 .1]).collect();
+        for (i, r) in rects.iter().enumerate() {
+            assert!(r[0] >= 0 && r[1] >= 0 && r[0] + r[2] <= 1920 && r[1] + r[3] <= 1152, "{r:?}");
+            assert!(!rects[..i].iter().any(|o| touches(o, r)), "{rects:?}");
+        }
+        assert_eq!(settle(&widgets, &[SCREEN, second], SCREEN, 16), widgets.map(|w| w.0));
+    }
+
+    #[test]
+    fn a_larger_scale_keeps_widgets_on_the_screen_and_apart() {
+        let widgets = [((1564, 16), (510, 264)), ((1564, 208), (510, 264))];
+        let to = settle(&widgets, &[SCREEN], SCREEN, 24);
+        assert_eq!(to[0], (1410, 16));
+        assert!(!touches(&[to[0].0, to[0].1, 510, 264], &[to[1].0, to[1].1, 510, 264]), "{to:?}");
     }
 
     #[test]
