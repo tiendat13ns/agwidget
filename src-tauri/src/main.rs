@@ -8,42 +8,48 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Mutex,
     time::Duration,
 };
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindow,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_autostart::ManagerExt;
 
-/// Sizes are logical pixels: the default, and the range of the sliders in Settings
+/// A kind of widget. Sizes are logical pixels: the default, and the range of the sliders in Settings.
 #[derive(Serialize)]
 struct Kind {
-    label: &'static str,
+    name: &'static str,
     title: &'static str,
     size: (u32, u32),
     width: (u32, u32),
     height: (u32, u32),
+    /// Can be on the desktop more than once
+    many: bool,
 }
 
-const WIDGETS: [Kind; 5] = [
-    Kind { label: "claude", title: "Claude", size: (340, 176), width: (160, 520), height: (110, 360) },
-    Kind { label: "github", title: "GitHub", size: (340, 176), width: (200, 900), height: (130, 320) },
-    Kind { label: "gitlab", title: "GitLab", size: (340, 176), width: (200, 900), height: (130, 320) },
-    Kind { label: "clock", title: "Clock", size: (162, 162), width: (120, 400), height: (120, 400) },
-    Kind { label: "battery", title: "Battery", size: (162, 162), width: (130, 400), height: (120, 400) },
+const KINDS: [Kind; 9] = [
+    Kind { name: "claude", title: "Claude", size: (340, 176), width: (160, 520), height: (110, 360), many: false },
+    Kind { name: "github", title: "GitHub", size: (340, 176), width: (200, 900), height: (130, 320), many: false },
+    Kind { name: "gitlab", title: "GitLab", size: (340, 176), width: (200, 900), height: (130, 320), many: false },
+    Kind { name: "clock", title: "Clock", size: (162, 162), width: (120, 400), height: (120, 400), many: false },
+    Kind { name: "battery", title: "Battery", size: (162, 162), width: (130, 400), height: (120, 400), many: false },
+    Kind { name: "photo", title: "Photo", size: (340, 226), width: (120, 900), height: (120, 700), many: true },
+    Kind { name: "calendar", title: "Calendar", size: (340, 264), width: (200, 560), height: (190, 500), many: false },
+    Kind { name: "countdown", title: "Countdown", size: (162, 162), width: (120, 500), height: (110, 320), many: true },
+    Kind { name: "weather", title: "Weather", size: (340, 176), width: (150, 560), height: (110, 320), many: true },
 ];
 
-fn kind(label: &str) -> Option<&'static Kind> {
-    WIDGETS.iter().find(|k| k.label == label)
+/// The kind of a widget. Widget ids, which are also window labels, are "clock" or, when there can be many, "photo-2".
+fn kind(id: &str) -> Option<&'static Kind> {
+    let name = id.split('-').next()?;
+    KINDS.iter().find(|k| k.name == name)
 }
 
-/// Default layout, top to bottom. Two small widgets are as wide as one large one.
-const ROWS: [&[&str]; 4] = [&["claude"], &["github"], &["gitlab"], &["clock", "battery"]];
 const GAP: f64 = 16.0;
 
 /// Accounts, edited in the Settings window: %APPDATA%\local.widgets.desktop\config.json
@@ -67,6 +73,8 @@ struct Look {
     colors: BTreeMap<String, String>,
     /// "rings" or "bars"
     claude_style: String,
+    /// "frosted" or "liquid"
+    material: String,
 }
 
 impl Default for Look {
@@ -79,6 +87,7 @@ impl Default for Look {
             radius: 22,
             colors: BTreeMap::new(),
             claude_style: "rings".into(),
+            material: "frosted".into(),
         }
     }
 }
@@ -96,6 +105,9 @@ impl Look {
         }
         if self.claude_style != "bars" {
             self.claude_style = "rings".into();
+        }
+        if self.material != "liquid" {
+            self.material = "frosted".into();
         }
         if !hex(&self.tint) {
             self.tint.clear();
@@ -116,15 +128,34 @@ enum Size {
     Scale(f64),
 }
 
-/// Written by the app: positions, sizes and hidden widgets
-#[derive(Serialize, Deserialize, Default)]
+/// Options of one widget, such as the date of a countdown. The names and defaults are in ui/widgets.js.
+type Options = serde_json::Map<String, serde_json::Value>;
+
+/// Written by the app: which widgets there are, and everything about them except the look
+#[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct Saved {
+    widgets: Vec<String>,
     pos: HashMap<String, (i32, i32)>,
     sizes: HashMap<String, Size>,
+    options: HashMap<String, Options>,
     hidden: Vec<String>,
     locked: bool,
     autostart_asked: bool,
+}
+
+impl Default for Saved {
+    fn default() -> Self {
+        Self {
+            widgets: ["claude", "github", "gitlab", "clock", "battery"].map(String::from).into(),
+            pos: HashMap::new(),
+            sizes: HashMap::new(),
+            options: HashMap::new(),
+            hidden: Vec::new(),
+            locked: false,
+            autostart_asked: false,
+        }
+    }
 }
 
 struct SavedState(Mutex<Saved>);
@@ -140,8 +171,8 @@ impl SavedState {
     }
 
     /// Width and height in logical pixels, always inside the allowed range
-    fn size(&self, k: &Kind) -> (u32, u32) {
-        let (w, h) = match self.read(|s| s.sizes.get(k.label).copied()) {
+    fn size(&self, id: &str, k: &Kind) -> (u32, u32) {
+        let (w, h) = match self.read(|s| s.sizes.get(id).copied()) {
             Some(Size::Pixels(w, h)) => (w, h),
             Some(Size::Scale(f)) => ((k.size.0 as f64 * f).round() as u32, (k.size.1 as f64 * f).round() as u32),
             None => k.size,
@@ -186,9 +217,9 @@ fn valid_user(u: &str) -> bool {
 }
 
 /// Page or Windows app a widget opens; None when it is not configured
-fn profile_url(c: &Config, label: &str) -> Option<String> {
+fn profile_url(c: &Config, kind: &str) -> Option<String> {
     let base = c.gitlab_url.trim_end_matches('/');
-    match label {
+    match kind {
         "github" if valid_user(&c.github_user) => Some(format!("https://github.com/{}", c.github_user)),
         "gitlab" if valid_user(&c.gitlab_user) && base.starts_with("https://") => {
             Some(format!("{base}/{}", c.gitlab_user))
@@ -196,6 +227,7 @@ fn profile_url(c: &Config, label: &str) -> Option<String> {
         "claude" => Some("https://claude.ai/settings/usage".into()),
         "clock" => Some("ms-clock:".into()),
         "battery" => Some("ms-settings:powersleep".into()),
+        "calendar" => Some("outlookcal:".into()),
         _ => None,
     }
 }
@@ -277,16 +309,94 @@ async fn contributions(app: AppHandle, kind: String, after: String) -> Result<St
     .map_err(|e| e.to_string())?
 }
 
+fn options(app: &AppHandle, id: &str) -> Options {
+    app.state::<SavedState>().read(|s| s.options.get(id).cloned()).unwrap_or_default()
+}
+
 #[tauri::command]
-fn open_page(app: AppHandle, kind: String) {
-    if let Some(u) = profile_url(&load_config(&app), &kind) {
-        desktop::open(&u);
+fn get_options(app: AppHandle, id: String) -> Options {
+    options(&app, &id)
+}
+
+#[tauri::command]
+fn set_options(app: AppHandle, id: String, options: Options) {
+    app.state::<SavedState>().write(|s| s.options.insert(id.clone(), options));
+    save(&app);
+    let _ = app.emit_to(id, "refresh", true);
+}
+
+const IMAGES: [&str; 7] = ["jpg", "jpeg", "png", "webp", "gif", "bmp", "avif"];
+
+fn is_image(p: &Path) -> bool {
+    p.extension().is_some_and(|e| IMAGES.contains(&e.to_string_lossy().to_lowercase().as_str()))
+}
+
+/// The image a photo widget shows now: its file, or number `turn` of its folder (starting over at the end)
+fn photo_file(o: &Options, turn: usize) -> Result<PathBuf, String> {
+    let path = PathBuf::from(o.get("path").and_then(|p| p.as_str()).filter(|p| !p.is_empty()).ok_or("config")?);
+    if !path.is_dir() {
+        return if path.is_file() && is_image(&path) { Ok(path) } else { Err("missing".into()) };
+    }
+    let files = fs::read_dir(&path).map_err(|_| "missing")?.flatten().map(|f| f.path());
+    let mut files: Vec<_> = files.filter(|p| is_image(p) && p.is_file()).collect();
+    files.sort();
+    let n = files.len().max(1);
+    files.into_iter().nth(turn % n).ok_or("empty".into())
+}
+
+#[tauri::command(async)]
+fn photo(app: AppHandle, id: String, turn: usize) -> Result<tauri::ipc::Response, String> {
+    let p = photo_file(&options(&app, &id), turn)?;
+    if fs::metadata(&p).map_err(|_| "missing")?.len() > 80_000_000 {
+        return Err("too big".into());
+    }
+    fs::read(p).map(tauri::ipc::Response::new).map_err(|_| "missing".into())
+}
+
+#[tauri::command(async)]
+fn pick_photo(window: WebviewWindow, folder: bool) -> Option<String> {
+    desktop::pick(window.hwnd().ok()?.0 as isize, folder)
+}
+
+/// Forecast from Open-Meteo (free, no key) for the city chosen in Settings
+#[tauri::command(async)]
+fn weather(app: AppHandle, id: String) -> Result<String, String> {
+    let (lat, lon) = coordinates(&options(&app, &id)).ok_or("config")?;
+    get(&format!("https://api.open-meteo.com/v1/forecast?latitude={lat:.3}&longitude={lon:.3}&current=temperature_2m,weather_code,is_day\
+        &daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=6"), None)
+}
+
+fn coordinates(o: &Options) -> Option<(f64, f64)> {
+    let n = |k: &str| o.get(k).and_then(|v| v.as_f64());
+    Some((n("lat")?, n("lon")?))
+}
+
+/// Cities with this name, as Open-Meteo returns them
+#[tauri::command(async)]
+fn find_city(name: String) -> Result<String, String> {
+    let name: String = name.trim().bytes().take(120).map(|b| format!("%{b:02X}")).collect();
+    get(&format!("https://geocoding-api.open-meteo.com/v1/search?count=5&language=en&name={name}"), None)
+}
+
+/// Double-click on a widget
+#[tauri::command(async)]
+fn open_page(app: AppHandle, id: String) {
+    let Some(k) = kind(&id) else { return };
+    let o = options(&app, &id);
+    let target = match k.name {
+        "photo" => photo_file(&o, 0).ok().and_then(|_| o["path"].as_str().map(String::from)),
+        "weather" => coordinates(&o).map(|(lat, lon)| format!("https://www.windy.com/?{lat:.3},{lon:.3},9")),
+        name => profile_url(&load_config(&app), name),
+    };
+    match target {
+        Some(t) => desktop::open(&t),
+        None => show_settings(&app, &id),
     }
 }
 
 // ---------- Settings window ----------
 
-/// `page`: a widget label, "style" or "general"
+/// `page`: a widget id, "style" or "general"
 fn show_settings(app: &AppHandle, page: &str) {
     if let Some(w) = app.get_webview_window("settings") {
         let _ = app.emit_to("settings", "page", page);
@@ -325,7 +435,9 @@ fn open_token_page(url: String) {
 #[derive(Serialize)]
 struct Settings {
     kinds: &'static [Kind],
-    sizes: HashMap<&'static str, (u32, u32)>,
+    widgets: Vec<String>,
+    sizes: HashMap<String, (u32, u32)>,
+    options: HashMap<String, Options>,
     accounts: Config,
     hidden: Vec<String>,
     locked: bool,
@@ -337,10 +449,13 @@ struct Settings {
 #[tauri::command]
 fn get_settings(app: AppHandle) -> Settings {
     let st = app.state::<SavedState>();
-    let (hidden, locked) = st.read(|s| (s.hidden.clone(), s.locked));
+    let (widgets, options, hidden, locked) =
+        st.read(|s| (s.widgets.clone(), s.options.clone(), s.hidden.clone(), s.locked));
     Settings {
-        kinds: &WIDGETS,
-        sizes: WIDGETS.iter().map(|k| (k.label, st.size(k))).collect(),
+        kinds: &KINDS,
+        sizes: widgets.iter().filter_map(|id| Some((id.clone(), st.size(id, kind(id)?)))).collect(),
+        widgets,
+        options,
         accounts: load_config(&app),
         hidden,
         locked,
@@ -399,27 +514,79 @@ fn remove_token(app: AppHandle) {
     let _ = app.emit("refresh", true);
 }
 
-#[tauri::command]
-fn set_visible(app: AppHandle, label: String, on: bool) {
-    let (Some(k), Some(w)) = (kind(&label), app.get_webview_window(&label)) else { return };
-    if let Ok(h) = w.hwnd() {
-        desktop::show(h.0 as isize, on);
-    }
-    app.state::<SavedState>().write(|s| {
-        s.hidden.retain(|h| h != k.label);
-        if !on {
-            s.hidden.push(label);
-        }
-    });
-    save(&app);
+/// One change to the list of widgets at a time. Never lock it on the main thread: creating a window waits for that thread.
+static CHANGING: Mutex<()> = Mutex::new(());
+
+fn changed(app: &AppHandle) {
+    save(app);
     let _ = app.emit_to("settings", "changed", ());
+}
+
+/// A hidden widget has no window, so it uses no memory
+#[tauri::command(async)]
+fn set_visible(app: AppHandle, id: String, on: bool) -> Result<(), String> {
+    let _one = CHANGING.lock().unwrap();
+    let known = app.state::<SavedState>().write(|s| {
+        s.hidden.retain(|h| *h != id);
+        if !on {
+            s.hidden.push(id.clone());
+        }
+        s.widgets.contains(&id)
+    });
+    let done = if !on {
+        close_widget(&app, &id);
+        Ok(())
+    } else if known && app.get_webview_window(&id).is_none() {
+        create_widget(&app, &id, true).map_err(|e| e.to_string())
+    } else {
+        Ok(())
+    };
+    changed(&app);
+    done
+}
+
+/// Returns the id of the new widget
+#[tauri::command(async)]
+fn add_widget(app: AppHandle, name: String) -> Result<String, String> {
+    let _one = CHANGING.lock().unwrap();
+    let k = KINDS.iter().find(|k| k.name == name).ok_or("unknown widget")?;
+    let id = app.state::<SavedState>().write(|s| {
+        let id = if k.many {
+            (1..).map(|n| format!("{name}-{n}")).find(|id| !s.widgets.contains(id)).unwrap()
+        } else {
+            name
+        };
+        if !s.widgets.contains(&id) {
+            s.widgets.push(id.clone());
+        }
+        s.hidden.retain(|h| *h != id);
+        id
+    });
+    if app.get_webview_window(&id).is_none() {
+        create_widget(&app, &id, true).map_err(|e| e.to_string())?;
+    }
+    changed(&app);
+    Ok(id)
+}
+
+#[tauri::command(async)]
+fn remove_widget(app: AppHandle, id: String) {
+    let _one = CHANGING.lock().unwrap();
+    close_widget(&app, &id);
+    app.state::<SavedState>().write(|s| {
+        s.widgets.retain(|w| *w != id);
+        s.hidden.retain(|w| *w != id);
+        s.pos.remove(&id);
+        s.sizes.remove(&id);
+        s.options.remove(&id);
+    });
+    changed(&app);
 }
 
 #[tauri::command]
 fn set_locked(app: AppHandle, on: bool) {
     app.state::<SavedState>().write(|s| s.locked = on);
-    save(&app);
-    let _ = app.emit_to("settings", "changed", ());
+    changed(&app);
 }
 
 #[tauri::command]
@@ -436,9 +603,8 @@ fn set_look(app: AppHandle, look: Look) -> Result<(), String> {
 
 /// Resize one widget while its slider moves; `done` when the slider is released
 #[tauri::command]
-fn set_size(app: AppHandle, label: String, width: u32, height: u32, done: bool) -> Result<(), String> {
-    let k = kind(&label).ok_or("unknown widget")?;
-    app.state::<SavedState>().write(|s| s.sizes.insert(label, Size::Pixels(width, height)));
+fn set_size(app: AppHandle, id: String, width: u32, height: u32, done: bool) -> Result<(), String> {
+    app.state::<SavedState>().write(|s| s.sizes.insert(id.clone(), Size::Pixels(width, height)));
     // always compute from where things were at the start, so sliding back restores the exact layout
     let start = {
         let st = app.state::<Resizing>();
@@ -449,7 +615,7 @@ fn set_size(app: AppHandle, label: String, width: u32, height: u32, done: bool) 
         }
         rects
     };
-    resize(&app, k, &start).map_err(|e| e.to_string())?;
+    resize(&app, &id, &start).map_err(|e| e.to_string())?;
     if done {
         save(&app);
     }
@@ -457,26 +623,25 @@ fn set_size(app: AppHandle, label: String, width: u32, height: u32, done: bool) 
 }
 
 fn widget_rects(app: &AppHandle) -> HashMap<String, Rect> {
-    let rect = |label: &str| {
-        let w = app.get_webview_window(label)?;
+    let rect = |id: &str| {
+        let w = app.get_webview_window(id)?;
         let (p, s) = (w.outer_position().ok()?, w.outer_size().ok()?);
         Some([p.x, p.y, s.width as i32, s.height as i32])
     };
-    WIDGETS.iter().filter_map(|k| Some((k.label.to_string(), rect(k.label)?))).collect()
+    let ids = app.state::<SavedState>().read(|s| s.widgets.clone());
+    ids.into_iter().filter_map(|id| rect(&id).map(|r| (id, r))).collect()
 }
 
-/// Give a widget its saved size, and move the visible widgets around it out of the way
-fn resize(app: &AppHandle, k: &Kind, start: &HashMap<String, Rect>) -> tauri::Result<()> {
-    let (Some(win), Some(&me)) = (app.get_webview_window(k.label), start.get(k.label)) else { return Ok(()) };
+/// Give a widget its saved size, and move the widgets around it out of the way
+fn resize(app: &AppHandle, id: &str, start: &HashMap<String, Rect>) -> tauri::Result<()> {
+    let (Some(k), Some(win), Some(&me)) = (kind(id), app.get_webview_window(id), start.get(id)) else { return Ok(()) };
     let Some(m) = win.current_monitor()? else { return Ok(()) };
     let screen = [m.position().x, m.position().y, m.size().width as i32, m.size().height as i32];
-    let st = app.state::<SavedState>();
-    let (w, h) = st.size(k);
+    let (w, h) = app.state::<SavedState>().size(id, k);
     let px = |v: u32| (v as f64 * m.scale_factor()).round() as i32;
     let size = (px(w), px(h));
 
-    let hidden = st.read(|s| s.hidden.clone());
-    let others: Vec<_> = start.iter().filter(|(l, _)| *l != k.label && !hidden.contains(l)).collect();
+    let others: Vec<_> = start.iter().filter(|(l, _)| *l != id).collect();
     let rects: Vec<Rect> = others.iter().map(|(_, r)| **r).collect();
     let (mine, moved) = layout::arrange(me, size, &rects, screen);
     win.set_size(PhysicalSize::new(size.0, size.1))?;
@@ -497,33 +662,33 @@ fn set_autostart(app: AppHandle, on: bool) -> bool {
     al.is_enabled().unwrap_or(false)
 }
 
-/// Default sizes, stacked in the top-right corner
+/// Default sizes, one below the other from the top-right corner
 #[tauri::command]
 fn reset_layout(app: AppHandle) -> Result<(), String> {
-    app.state::<SavedState>().write(|s| s.sizes.clear());
-    for k in &WIDGETS {
-        let Some(w) = app.get_webview_window(k.label) else { continue };
-        let _ = w.set_size(LogicalSize::new(k.size.0, k.size.1));
-        if let Some(p) = default_position(&w) {
-            let _ = w.set_position(p);
-        }
+    let ids = app.state::<SavedState>().write(|s| {
+        s.sizes.clear();
+        s.pos.clear();
+        s.widgets.clone()
+    });
+    let mut placed = Vec::new();
+    for id in &ids {
+        let (Some(k), Some(w)) = (kind(id), app.get_webview_window(id)) else { continue };
+        let Some((size, (x, y))) = free_spot(&app, k.size, &placed) else { continue };
+        let _ = w.set_size(PhysicalSize::new(size.0, size.1));
+        let _ = w.set_position(PhysicalPosition::new(x, y));
+        placed.push([x, y, size.0, size.1]);
     }
-    save(&app);
-    let _ = app.emit_to("settings", "changed", ());
+    changed(&app);
     Ok(())
 }
 
-fn default_position(win: &WebviewWindow) -> Option<PhysicalPosition<i32>> {
-    let m = win.primary_monitor().ok()??;
-    let (f, p, s) = (m.scale_factor(), m.position(), m.size());
-    let st = win.state::<SavedState>();
-    let size = |l: &str| kind(l).map_or((0.0, 0.0), |k| { let (w, h) = st.size(k); (w as f64, h as f64) });
-    let r = ROWS.iter().position(|row| row.contains(&win.label()))?;
-    let above: f64 = ROWS[..r].iter().map(|row| row.iter().map(|l| size(l).1).fold(0.0, f64::max) + GAP).sum();
-    let from_right: f64 = ROWS[r].iter().skip_while(|l| **l != win.label()).map(|l| size(l).0 + GAP).sum();
-    let x = p.x + s.width as i32 - (from_right * f) as i32;
-    let y = p.y + ((GAP + above) * f) as i32;
-    Some(PhysicalPosition::new(x, y))
+/// Size in physical pixels and the first free position on the main monitor
+fn free_spot(app: &AppHandle, size: (u32, u32), others: &[Rect]) -> Option<((i32, i32), (i32, i32))> {
+    let m = app.primary_monitor().ok()??;
+    let (area, px) = (m.work_area(), |v: f64| (v * m.scale_factor()).round() as i32);
+    let size = (px(size.0 as f64), px(size.1 as f64));
+    let screen = [area.position.x, area.position.y, area.size.width as i32, area.size.height as i32];
+    Some((size, layout::place(size, others, screen, px(GAP))))
 }
 
 // ---------- Widgets ----------
@@ -566,7 +731,7 @@ async fn start_drag(app: AppHandle, window: WebviewWindow, x: i32, y: i32) {
 async fn widget_menu(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     let k = kind(window.label()).ok_or("unknown widget")?;
     let locked = app.state::<SavedState>().read(|s| s.locked);
-    let item = |id: &str, text: &str| MenuItem::with_id(&app, format!("{id}:{}", k.label), text, true, None::<&str>);
+    let item = |id: &str, text: &str| MenuItem::with_id(&app, format!("{id}:{}", window.label()), text, true, None::<&str>);
     let menu = || -> tauri::Result<Menu<_>> {
         Menu::with_items(&app, &[
             &item("settings", &format!("{} settings", k.title))?,
@@ -591,7 +756,10 @@ fn on_menu(app: &AppHandle, id: &str) {
             let locked = app.state::<SavedState>().read(|s| s.locked);
             set_locked(app.clone(), !locked);
         }
-        "hide" => set_visible(app.clone(), label.into(), false),
+        "hide" => {
+            let (app, id) = (app.clone(), label.to_string());
+            std::thread::spawn(move || set_visible(app, id, false));
+        }
         "quit" => {
             save(app);
             app.exit(0);
@@ -600,11 +768,13 @@ fn on_menu(app: &AppHandle, id: &str) {
     }
 }
 
-fn create_widget(app: &AppHandle, k: &Kind) -> tauri::Result<()> {
-    let label = k.label;
+/// `new`: it was not on the desktop just now, so it must not cover another widget
+fn create_widget(app: &AppHandle, id: &str, new: bool) -> tauri::Result<()> {
+    let Some(k) = kind(id) else { return Ok(()) };
     let st = app.state::<SavedState>();
-    let (w, h) = st.size(k);
-    let win = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+    let (w, h) = st.size(id, k);
+    let others: Vec<Rect> = widget_rects(app).into_values().collect();
+    let win = WebviewWindowBuilder::new(app, id, WebviewUrl::App("index.html".into()))
         .title(k.title)
         .inner_size(w as f64, h as f64)
         .decorations(false)
@@ -618,15 +788,18 @@ fn create_widget(app: &AppHandle, k: &Kind) -> tauri::Result<()> {
         .visible(false)
         .build()?;
 
-    let (saved, hidden) = st.read(|s| (s.pos.get(label).copied(), s.hidden.iter().any(|h| h == label)));
-    let pos = saved
-        .filter(|&p| on_screen(&win, p))
-        .map(|(x, y)| PhysicalPosition::new(x, y))
-        .or_else(|| default_position(&win));
-    if let Some(p) = pos {
-        win.set_position(p)?;
+    let spot = free_spot(app, (w, h), &others);
+    let covers = |(x, y): (i32, i32)| {
+        spot.is_some_and(|((w, h), _)| others.iter().any(|o| layout::touches(&[x, y, w, h], o)))
+    };
+    let pos = st
+        .read(|s| s.pos.get(id).copied())
+        .filter(|&p| on_screen(&win, p) && !(new && covers(p)))
+        .or(spot.map(|(_, p)| p));
+    if let Some((x, y)) = pos {
+        win.set_position(PhysicalPosition::new(x, y))?;
+        st.write(|s| s.pos.insert(id.into(), (x, y)));
     }
-    desktop::pin(win.hwnd()?.0 as isize);
 
     let (a, w) = (app.clone(), win.clone());
     win.on_window_event(move |e| match e {
@@ -638,10 +811,28 @@ fn create_widget(app: &AppHandle, k: &Kind) -> tauri::Result<()> {
         WindowEvent::CloseRequested { api, .. } => api.prevent_close(),
         _ => {}
     });
-    if !hidden {
-        desktop::show(win.hwnd()?.0 as isize, true);
+    let h = win.hwnd()?.0 as isize;
+    app.run_on_main_thread(move || {
+        desktop::pin(h);
+        desktop::show(h);
+    })
+}
+
+/// Not on the main thread, because it waits until the window is gone
+fn close_widget(app: &AppHandle, id: &str) {
+    let Some(w) = app.get_webview_window(id) else { return };
+    let _ = app.emit_to(id, "leave", ());
+    std::thread::sleep(Duration::from_millis(170)); // the animation in ui/app.js
+    if let Ok(h) = w.hwnd() {
+        desktop::unpin(h.0 as isize);
     }
-    Ok(())
+    let _ = w.destroy();
+    for _ in 0..100 {
+        if app.get_webview_window(id).is_none() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -671,7 +862,8 @@ fn main() {
         .on_menu_event(|app, e| on_menu(app, e.id().as_ref()))
         .invoke_handler(tauri::generate_handler![
             claude_usage, battery, contributions, open_page, wallpaper, wallpaper_image, open_settings, open_token_page,
-            get_settings, save_accounts, remove_token, set_visible, set_autostart, reset_layout,
+            get_settings, save_accounts, remove_token, set_visible, add_widget, remove_widget, set_autostart, reset_layout,
+            get_options, set_options, photo, pick_photo, weather, find_city,
             get_look, set_look, set_size, set_locked, start_drag, widget_menu
         ])
         .setup(|app| {
@@ -684,8 +876,8 @@ fn main() {
                 h.state::<SavedState>().write(|s| s.autostart_asked = true);
                 save(&h);
             }
-            for k in &WIDGETS {
-                create_widget(&h, k)?;
+            for id in h.state::<SavedState>().read(|s| s.widgets.iter().filter(|id| !s.hidden.contains(id)).cloned().collect::<Vec<_>>()) {
+                create_widget(&h, &id, false)?;
             }
             desktop::keep_below_apps();
             build_tray(&h)?;

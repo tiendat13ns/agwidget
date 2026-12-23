@@ -16,7 +16,6 @@ Goal: turn a personal tool into something other people can install and enjoy wit
 |---|---|
 | High | The Claude widget needs `usage-status.json`, which only a private add-on writes today |
 | High | First run shows all five widgets, including empty ones without an account |
-| Medium | Hidden widgets still use memory (about 15 MB each) |
 | Low | "Start with Windows" is turned on without asking |
 
 ---
@@ -79,6 +78,33 @@ Done when: a new user can find Settings, move, resize and hide a widget without 
 
 ---
 
+## Phase 1.5: more widgets (done)
+
+Order: foundation, then Photo and Countdown, then Calendar, then Weather. The rest of phase 2 follows, so the welcome window can offer all of them.
+
+### Foundation
+- [x] The user has a list of widgets, with **Add widget** and **Remove** in Settings. Photo, Countdown and Weather can be added more than once (`photo-1`, `photo-2`).
+- [x] A hidden widget has no window and uses no memory (moved here from phase 2).
+- [x] A new widget goes to the first free spot, from the top-right corner down.
+- [x] Options of one widget (photo path, date, city) are saved per widget in `state.json`.
+
+### Widgets
+
+| Widget | Default | Shows | Options |
+|---|---|---|---|
+| Photo | 340 × 226 | One image, or the images of a folder in turn; always fills the widget | File or folder, how often to change |
+| Countdown | 162 × 162 | Days until or since a date | Name, date, repeat every year |
+| Calendar | 340 × 264 | The current month, today marked | Vietnamese lunar dates, first day of the week |
+| Weather | 340 × 176 | Now and the next days | City, °C or °F |
+
+- [x] Photo keeps only a reduced copy in memory.
+- [x] Lunar dates are computed on the PC (UTC+7) and checked against known dates.
+- [x] Weather uses Open-Meteo: no account and no key. The city is typed by the user; the app never asks for the location. Credit in Settings and README.
+
+Later, if wanted: now playing, tasks from agnote, CPU and memory. Not planned: news, stocks.
+
+---
+
 ## Phase 2: ready for other people
 
 ### 2.1 First run
@@ -87,7 +113,7 @@ Done when: a new user can find Settings, move, resize and hide a widget without 
 - [ ] Nothing appears on the desktop until the user has chosen.
 
 ### 2.2 Memory
-- [ ] Do not create a window for a hidden widget; create it when it is shown.
+- Hidden widgets without a window: moved to phase 1.5.
 - [ ] Target: three widgets in 130 MB or less, measured as private working set.
 
 ### 2.3 Claude usage on any PC
@@ -118,10 +144,12 @@ An unsigned installer triggers a Windows SmartScreen warning. Explain it in the 
 ## Working rules
 
 - **Protect the desktop.** Widgets belong to Explorer's desktop window, so a frozen app freezes the desktop. Never block the main thread and never take the same lock twice in one statement. Keep `exit_if_frozen`. Tests must stop the app if the desktop stops answering.
+- **Glass.** In Settings only the sidebar and the controls are glass; content stays solid. Liquid glass must keep main text at 4.5:1 or better on any wallpaper. Small secondary text reaches 3.9:1 on the worst one (half black, half white); raise it to 4.5:1.
+- **Motion.** Springs without overshoot (`--spring` in `card.css`). Things leave the way they came, answer on the press, and can be interrupted. Follow the Windows settings for reduced motion, reduced transparency and contrast.
 - **Preview first.** Check UI changes in a browser with a stubbed `__TAURI__`, then build once.
 - **Build lightly.** Use `build.ps1` (half the cores, low priority), and `-Clean` when finished.
 - **Keep user data safe.** Back up `state.json` and `look.json` before tests that change them.
 
 ## Not planned for now
 
-Calendar, weather, system monitor, macOS and Linux versions, plug-ins.
+macOS and Linux versions, plug-ins.

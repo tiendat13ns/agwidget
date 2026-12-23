@@ -4,20 +4,24 @@
 <link rel="stylesheet" href="settings.css">
 <link rel="stylesheet" href="card.css">
 <body>
-  <nav aria-label="Settings">
+  <nav aria-label="Settings" class="liquid">
+    <canvas id="navGlass"></canvas>
+    <div>
     <h2>Widgets</h2>
     <ul id="list"></ul>
+    <button type="button" class="item" data-page="add">Add widget</button>
     <h2>App</h2>
     <button type="button" class="item" data-page="style">Style</button>
     <button type="button" class="item" data-page="general">General</button>
+    </div>
   </nav>
 
   <main>
-    <div id="stage" aria-hidden="true"><div id="card" class="card"></div></div>
+    <header><h1 id="title"></h1><span class="field" id="acts"><button type="button" class="link" id="resetOne">Reset</button><button type="button" class="link" id="removeOne"></button></span></header>
+    <div id="stage" aria-hidden="true"><canvas id="lens"></canvas><div id="card" class="card"></div></div>
 
     <div id="p-widget">
       <section>
-        <div class="head"><h2>Size and color</h2><button type="button" class="link" id="resetOne">Reset this widget</button></div>
         <div class="row" id="claudeStyle">Style
           <span class="seg" role="radiogroup" aria-label="Style">
             <label><input type="radio" name="claude_style" value="rings">Rings</label>
@@ -26,7 +30,7 @@
         </div>
         <label class="row">Width<input type="range" id="width"><output></output></label>
         <label class="row">Height<input type="range" id="height"><output></output></label>
-        <label class="row">Color<input type="color" id="color"></label>
+        <label class="row" id="colorRow">Color<input type="color" id="color"></label>
       </section>
 
       <form id="account" autocomplete="off" novalidate>
@@ -40,7 +44,32 @@
           <button type="button" class="link" id="create">Create a token</button>
           <button type="button" class="link" id="remove">Remove token</button></p>
       </form>
+
+      <form id="options" autocomplete="off">
+        <div data-kind="photo">
+          <div class="row"><span id="photoPath" class="path"></span><span class="field"><button type="button" id="pickFile">Choose photo</button><button type="button" id="pickFolder">Choose folder</button></span></div>
+          <label class="row" id="everyRow">Change photo<select name="minutes">
+            <option value="5">Every 5 minutes</option><option value="60">Every hour</option><option value="360">Every 6 hours</option><option value="1440">Every day</option></select></label>
+        </div>
+        <div data-kind="calendar">
+          <label class="row"><span>Lunar dates<small>Vietnamese lunar calendar</small></span><input type="checkbox" role="switch" name="lunar"></label>
+          <label class="row">Week starts on Sunday<input type="checkbox" role="switch" name="sunday"></label>
+        </div>
+        <div data-kind="countdown">
+          <label class="row">Name<input name="name" maxlength="40"></label>
+          <label class="row">Date<input name="date" type="date" min="1900-01-01" max="2999-12-31"></label>
+          <label class="row"><span>Repeat every year<small>For birthdays and holidays</small></span><input type="checkbox" role="switch" name="yearly"></label>
+        </div>
+        <div data-kind="weather">
+          <div class="row"><label for="city">City<small id="cityStatus" role="status"></small></label><span class="field"><input id="city" spellcheck="false" maxlength="60"><button type="button" class="main" id="findCity">Find</button></span></div>
+          <div id="cities"></div>
+          <label class="row">Show °F<input type="checkbox" role="switch" name="fahrenheit"></label>
+          <p class="hint">Weather data by Open-Meteo.com. Only the city you choose is sent there.</p>
+        </div>
+      </form>
     </div>
+
+    <div id="p-add"><ul id="gallery"></ul></div>
 
     <div id="p-style">
       <section>
@@ -57,6 +86,12 @@
       </section>
       <section>
         <div class="head"><h2>Glass</h2><button type="button" class="link" id="lookReset">Restore default style</button></div>
+        <div class="row"><span>Material<small>Liquid is clear and bends the picture at its edge</small></span>
+          <span class="seg" role="radiogroup" aria-label="Material">
+            <label><input type="radio" name="material" value="frosted">Frosted</label>
+            <label><input type="radio" name="material" value="liquid">Liquid</label>
+          </span>
+        </div>
         <label class="row">Opacity<input type="range" data-look="opacity" min="0" max="100" step="2"><output></output></label>
         <label class="row">Blur<input type="range" data-look="blur" min="0" max="40" step="2"><output></output></label>
         <label class="row">Corners<input type="range" data-look="radius" min="0" max="40" step="1"><output></output></label>
@@ -72,10 +107,10 @@
       <section>
         <h2>Actions</h2>
         <div class="row"><span>Refresh all widgets</span><button type="button" id="refresh">Refresh</button></div>
-        <div class="row"><span>Default sizes, in the top-right corner</span><button type="button" id="resetAll">Reset layout</button></div>
+        <div class="row"><span>Default sizes, from the top-right corner</span><button type="button" id="resetAll">Reset layout</button></div>
       </section>
       <section class="tips">
-        <h2>On the desktop</h2>
+        <h2>Good to know</h2>
         <p>Drag a widget to move it. It lines up with screen edges and other widgets; hold Alt to place it freely.</p>
         <p>Right-click a widget for its options. Double-click it to open the page or app behind it.</p>
       </section>
@@ -83,6 +118,8 @@
     </div>
   </main>
   <script src="look.js"></script>
+  <script src="glass.js"></script>
+  <script src="lunar.js"></script>
   <script src="widgets.js"></script>
   <script src="settings.js"></script>
 </body>

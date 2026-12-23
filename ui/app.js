@@ -1,29 +1,38 @@
 // One desktop widget window. The window label says which widget it is.
 const { invoke } = window.__TAURI__.core;
 const win = window.__TAURI__.webviewWindow.getCurrentWebviewWindow();
-const kind = win.label;
+const id = win.label, kind = Widgets.kindOf(id);
 const card = document.getElementById('w');
-const contributions = kind === 'github' || kind === 'gitlab';
+const remote = Widgets.REMOTE.includes(kind);
 
-let look = Look.DEFAULTS, state = {}, loadedAt = 0;
-const render = () => Widgets.paint(card, kind, state, innerWidth, innerHeight, look);
+let look = Look.DEFAULTS, options = Widgets.optionsOf(id), state = {}, loadedAt = 0, turn = 0;
+const render = () => Widgets.paint(card, id, state, innerWidth, innerHeight, look, options);
 
 function applyLook(l) {
+  const was = look.material;
   look = { ...Look.DEFAULTS, ...l };
-  Look.apply(look, document.body);
-  document.body.style.setProperty('--c', Look.color(look, kind));
+  if (was !== look.material) { wpId = ''; loadWallpaper(); }
+  if (look.material !== 'liquid') wear(look);
   if (kind === 'claude' && state.data) render();   // rings or bars
   drawGlass();
 }
+// put the look on; liquid glass calls this again with the look adapted to what is behind the widget
+function wear(look) {
+  Look.apply(look, document.body);
+  const color = Look.color(look, id);
+  document.body.style.setProperty('--c', color);
+  document.body.style.setProperty('--on', Look.on(color));
+}
 async function reload() {
-  state = await Widgets.load(kind);
+  turn = Widgets.turn(options);
+  state = await Widgets.load(id, options);
   if (!state.error) loadedAt = Date.now();
   render();
 }
 
 // ---------- Frosted glass: redraw the part of the wallpaper behind the widget ----------
 const glass = document.getElementById('glass');
-let wp = null, bmp = null, wpId = '';
+let wp = null, bmp = null, wpId = '', dark;
 
 async function loadWallpaper() {
   try {
@@ -31,8 +40,8 @@ async function loadWallpaper() {
     if (id === wpId) return;
     const blob = new Blob([await invoke('wallpaper_image')]);
     const full = await createImageBitmap(blob);
-    // keep a small copy: it gets blurred anyway, and this saves RAM
-    const k = Math.min(1, 640 / full.width);
+    // keep a small copy: it gets blurred anyway, and this saves RAM. Liquid glass is clearer, so it needs more.
+    const k = Math.min(1, (look.material === 'liquid' ? 1440 : 640) / full.width);
     bmp?.close();
     bmp = await createImageBitmap(full, { resizeWidth: Math.round(full.width * k), resizeHeight: Math.round(full.height * k), resizeQuality: 'medium' });
     full.close();
@@ -43,33 +52,53 @@ async function loadWallpaper() {
 
 async function drawGlass() {
   // no blur: leave the window clear, so the real desktop shows through
-  if (!bmp || !look.blur) { glass.width = glass.height = 1; return; }
+  const liquid = look.material === 'liquid';
+  if (!bmp && liquid) wear({ ...look, opacity: Math.max(look.opacity, 65) });   // nothing to look through yet, or a plain color
+  if (!bmp || (!look.blur && !liquid)) { glass.width = glass.height = 1; return; }
   const pos = await win.outerPosition(), dpr = devicePixelRatio;
   const w = innerWidth, h = innerHeight, [sx, sy, sw, sh] = wp.screen;
-  glass.width = w; glass.height = h;
-  const g = glass.getContext('2d');
   let iw = sw, ih = sh;
   if (wp.fit !== 2) {
     const k = (wp.fit === 3 ? Math.min : Math.max)(sw / bmp.width, sh / bmp.height);
     iw = bmp.width * k; ih = bmp.height * k;
   }
-  g.beginPath(); g.roundRect(0, 0, w, h, look.radius); g.clip();
+  const behind = g => g.drawImage(bmp, (sx + (sw - iw) / 2 - pos.x) / dpr, (sy + (sh - ih) / 2 - pos.y) / dpr, iw / dpr, ih / dpr);
+  if (liquid) {
+    const next = Glass.adapt(look, Glass.draw(glass, w, h, look.radius, look.blur, behind), dark);
+    dark = next.theme === 'dark';
+    return wear(next);
+  }
+  glass.width = w; glass.height = h;
+  const g = glass.getContext('2d');
   g.filter = `blur(${look.blur}px) saturate(1.5)`;
-  g.drawImage(bmp, (sx + (sw - iw) / 2 - pos.x) / dpr, (sy + (sh - ih) / 2 - pos.y) / dpr, iw / dpr, ih / dpr);
+  behind(g);
 }
+
+// ---------- Arrive and leave the same way ----------
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const away = () => still.matches ? { opacity: 0 } : { opacity: 0, scale: .92, filter: 'blur(8px)' };
+document.body.animate([away(), {}], { duration: 500, easing: getComputedStyle(document.documentElement).getPropertyValue('--spring'), fill: 'backwards' });
+win.listen('leave', () => document.body.animate([{}, away()], { duration: 160, easing: 'ease-in', fill: 'forwards' }));
 
 // ---------- Mouse: drag to move, double-click to open, right-click for options ----------
 let down = null;
-addEventListener('mousedown', e => { if (e.button === 0 && !e.target.closest('u')) down = e; });
-addEventListener('mouseup', () => { down = null; });
+const release = () => { down = null; document.body.classList.remove('pressed'); };
+addEventListener('mousedown', e => {
+  if (e.button !== 0 || e.target.closest('u')) return;
+  down = e;
+  document.body.classList.add('pressed');
+});
+addEventListener('mouseup', release);
+document.documentElement.addEventListener('mouseleave', release);
+addEventListener('blur', release);
 addEventListener('mousemove', e => {
   if (!down || Math.hypot(e.screenX - down.screenX, e.screenY - down.screenY) <= 4) return;
   const px = v => Math.round(v * devicePixelRatio);
   invoke('start_drag', { x: px(down.clientX), y: px(down.clientY) });
-  down = null;
+  release();   // Windows moves the window from here on, and the page sees no mouse until it ends
 });
-addEventListener('dblclick', e => e.target.closest('u') || invoke('open_page', { kind }));
-addEventListener('click', e => { if (e.target.closest('[data-settings]')) invoke('open_settings', { page: kind }); });
+addEventListener('dblclick', e => e.target.closest('u') || invoke('open_page', { id }));
+addEventListener('click', e => { if (e.target.closest('[data-settings]')) invoke('open_settings', { page: id }); });
 addEventListener('contextmenu', e => { e.preventDefault(); invoke('widget_menu'); });
 
 // shown once, on whichever widget is hovered first
@@ -84,7 +113,11 @@ document.documentElement.addEventListener('mouseenter', () => {
 // ---------- Events and timers ----------
 let raf = 0;
 win.listen('moved', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { drawGlass(); loadWallpaper(); }); });
-win.listen('refresh', e => { if (e.payload) Widgets.forget(kind); reload(); loadWallpaper(); });   // payload: accounts changed
+// payload: the account or the options changed
+win.listen('refresh', async e => {
+  if (e.payload) { Widgets.forget(id); options = Widgets.optionsOf(id, await invoke('get_options', { id })); }
+  reload(); loadWallpaper();
+});
 win.listen('look', e => applyLook(e.payload));
 Look.mq.addEventListener('change', () => applyLook(look));
 addEventListener('resize', () => { render(); drawGlass(); });
@@ -93,13 +126,19 @@ applyLook(look);
 invoke('get_look').then(applyLook);
 loadWallpaper();
 setInterval(loadWallpaper, 20e3);
-if (contributions) state = { data: Widgets.cached(kind) };
-if (contributions || kind === 'clock') render();
-if (kind === 'clock') {
-  (function next() { Widgets.tick(card); setTimeout(next, 1005 - new Date().getMilliseconds()); })();   // just after each full second
-} else {
+
+(async () => {
+  options = Widgets.optionsOf(id, await invoke('get_options', { id }));
+  if (remote) state = { data: Widgets.cached(id) };
+  if (kind !== 'claude' && kind !== 'battery' && kind !== 'photo') render();
+  if (kind === 'clock') {
+    (function next() { Widgets.tick(card); setTimeout(next, 1005 - new Date().getMilliseconds()); })();   // just after each full second
+    return;
+  }
   reload();
-  // contributions: every 30 minutes, or the next minute after an error
-  if (contributions) setInterval(() => { if (Date.now() - loadedAt > 30 * 60e3) reload(); }, 60e3);
+  // remote: every 30 minutes, or the next minute after an error. Photo: when it is time for the next one. Dates: a new day.
+  if (remote) setInterval(() => { if (Date.now() - loadedAt > 30 * 60e3) reload(); }, 60e3);
+  else if (kind === 'photo') setInterval(() => { if (turn !== Widgets.turn(options)) reload(); }, 20e3);
+  else if (kind === 'calendar' || kind === 'countdown') setInterval(render, 20e3);
   else setInterval(reload, kind === 'battery' ? 5e3 : 10e3);
-}
+})();

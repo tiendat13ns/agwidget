@@ -13,17 +13,24 @@ Small Mac-style widgets that live on the Windows desktop, just above the wallpap
 | GitLab | Contribution graph, today, streak | Address and username; a `read_user` token to count private projects |
 | Clock | Analog clock | Nothing |
 | Battery | Charge, charging state, time left | A PC with a battery |
+| Photo | One photo, or the photos of a folder in turn | A photo or folder |
+| Calendar | This month, with Vietnamese lunar dates if you like | Nothing |
+| Countdown | Days until or since a date | A name and a date |
+| Weather | Now and the next days | A city |
+
+Add and remove widgets in Settings. Photo, Countdown and Weather can be added more than once. A hidden widget uses no memory.
 
 - Widgets stay visible after Win+D and never cover your apps.
 - Drag a widget to move it. It snaps to the screen edges and to other widgets; hold Alt to place it freely.
 - Double-click a widget to open the related page or app.
 - Right-click a widget to open its settings, refresh it, lock all positions or hide it.
 - Set the width and height of each widget separately. The content rearranges to fit: a wider graph shows more weeks, a taller one has larger cells.
+- Two materials: frosted glass, or liquid glass, which is clear, bends the wallpaper at its edge, and turns light or dark to keep the text readable.
 - Settings also has colors, theme, opacity, blur, corners and accounts. Right-click a widget or left-click the tray icon to open it.
 
 ## Privacy
 
-Everything stays on your PC. The app only contacts GitHub and the GitLab server you enter. The GitLab token is stored in Windows Credential Manager and is sent only to that server. Settings are in `%APPDATA%\local.widgets.desktop`.
+Everything stays on your PC. The app only contacts GitHub, the GitLab server you enter, and Open-Meteo for the weather widget. Open-Meteo receives the city you search for and the coordinates of the one you choose; the app never asks Windows for your location. The GitLab token is stored in Windows Credential Manager and is sent only to that server. Settings are in `%APPDATA%\local.widgets.desktop`.
 
 ## Build
 
@@ -42,11 +49,17 @@ This builds `app\widgets.exe` and starts it. Add `-Clean` to delete the temporar
 |---|---|
 | `ui/widgets.js`, `ui/card.css` | Loads the data and draws each widget at any size; shared with the Settings preview |
 | `ui/app.js`, `ui/style.css` | The desktop window around a widget: glass background, mouse, timers |
+| `ui/glass.js` | Liquid glass: bends the wallpaper copy and picks the tint |
+| `ui/lunar.js` | Vietnamese lunar calendar |
 | `ui/look.js` | Turns the saved appearance into CSS variables |
 | `ui/settings.*` | The Settings window |
 | `src-tauri/src/main.rs` | Windows, tray, saved state, data requests |
-| `src-tauri/src/layout.rs` | Snapping, and moving neighbors when a widget is resized; pure and unit-tested |
+| `src-tauri/src/layout.rs` | Snapping, finding a free spot, and moving neighbors when a widget is resized; pure and unit-tested |
 | `src-tauri/src/desktop.rs` | Windows API calls: pinning to the desktop, wallpaper, credentials, battery |
+
+## Credits
+
+Weather data by [Open-Meteo](https://open-meteo.com) (CC BY 4.0, free for non-commercial use). The lunar calendar follows Ho Ngoc Duc's algorithm.
 
 ## License
 

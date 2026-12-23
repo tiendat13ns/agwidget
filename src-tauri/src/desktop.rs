@@ -11,12 +11,18 @@ use windows::{
             CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC,
         },
         System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
-        System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED},
+        System::Com::{
+            CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED,
+        },
         UI::{
             Accessibility::{SetWinEventHook, HWINEVENTHOOK},
             HiDpi::GetDpiForWindow,
             Input::KeyboardAndMouse::{GetAsyncKeyState, VK_MENU},
-            Shell::{DefSubclassProc, DesktopWallpaper, IDesktopWallpaper, SetWindowSubclass, ShellExecuteW},
+            Shell::{
+                Common::COMDLG_FILTERSPEC, DefSubclassProc, DesktopWallpaper, FileOpenDialog, IDesktopWallpaper,
+                IFileOpenDialog, SetWindowSubclass, ShellExecuteW, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS,
+                SIGDN_FILESYSPATH,
+            },
             WindowsAndMessaging::*,
         },
     },
@@ -41,6 +47,11 @@ pub fn pin(h: isize) {
         let _ = SetWindowSubclass(hwnd(h), Some(snap_while_dragging), 1, 0);
     }
     PINNED.lock().unwrap().push(h);
+}
+
+/// Forget a widget that is about to close
+pub fn unpin(h: isize) {
+    PINNED.lock().unwrap().retain(|&p| p != h);
 }
 
 static PINNED: Mutex<Vec<isize>> = Mutex::new(Vec::new());
@@ -124,11 +135,12 @@ pub fn keep_below_apps() {
 /// The widgets belong to the desktop window, so if this app froze, Explorer's desktop would freeze with it.
 /// Quit when a widget has not answered three times in a row (about 10 seconds).
 pub fn exit_if_frozen() {
-    let Some(&h) = pinned().first() else { return };
-    std::thread::spawn(move || {
+    std::thread::spawn(|| {
         let mut missed = 0;
         while missed < 3 {
             std::thread::sleep(Duration::from_secs(1));
+            // all widgets share one thread, so any of them will do; it may close while we look at it
+            let Some(h) = pinned().into_iter().find(|&h| unsafe { IsWindow(Some(hwnd(h))) }.as_bool()) else { continue };
             let ok = unsafe { SendMessageTimeoutW(hwnd(h), WM_NULL, WPARAM(0), LPARAM(0), SMTO_NORMAL, 2500, None) };
             missed = if ok.0 == 0 { missed + 1 } else { 0 };
         }
@@ -136,17 +148,34 @@ pub fn exit_if_frozen() {
     });
 }
 
-pub fn show(h: isize, on: bool) {
-    unsafe {
-        let _ = ShowWindow(hwnd(h), if on { SW_SHOWNOACTIVATE } else { SW_HIDE });
-    }
-    if on {
-        to_bottom(h);
-    }
+pub fn show(h: isize) {
+    let _ = unsafe { ShowWindow(hwnd(h), SW_SHOWNOACTIVATE) };
+    to_bottom(h);
 }
 
 pub fn open(url: &str) {
     unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL) };
+}
+
+/// Ask for an image, or for a folder; None when cancelled.
+/// Uses its own thread, because the dialog needs another COM mode than the rest of the app.
+pub fn pick(owner: isize, folder: bool) -> Option<String> {
+    let ask = move || unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().ok()?;
+        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL).ok()?;
+        let mode = if folder { FOS_PICKFOLDERS } else { FOS_FILEMUSTEXIST };
+        dialog.SetOptions(dialog.GetOptions().ok()? | mode | FOS_FORCEFILESYSTEM).ok()?;
+        if !folder {
+            let images = w!("*.jpg;*.jpeg;*.png;*.webp;*.gif;*.bmp;*.avif");
+            dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Images"), pszSpec: images }]).ok()?;
+        }
+        dialog.Show(Some(hwnd(owner))).ok()?;
+        let path = dialog.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let text = path.to_string().ok();
+        CoTaskMemFree(Some(path.0 as *const _));
+        text
+    };
+    std::thread::spawn(ask).join().ok().flatten()
 }
 
 #[derive(Serialize)]

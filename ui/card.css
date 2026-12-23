@@ -1,13 +1,18 @@
+/* A critically damped spring, response 0.35 s: settles without overshoot. Use with a duration of .5s. */
+:root { --spring: linear(0, 0.075, 0.227, 0.39, 0.536, 0.656, 0.75, 0.821, 0.873, 0.911, 0.938, 0.957, 0.971, 0.98, 0.986, 0.991, 0.994, 0.996, 0.997, 0.998, 1); }
+
 /* A widget, drawn by widgets.js on the desktop and in the Settings preview. Sizes are in em: the text size follows the widget. */
 .card {
   box-sizing: border-box; overflow: hidden; line-height: 1.35; color: var(--ink); background: var(--tint);
-  border-radius: var(--r); box-shadow: inset 0 0 0 1px var(--rim); user-select: none; cursor: default;
+  position: relative; border-radius: var(--r); user-select: none; cursor: default;
   display: flex; flex-direction: column; justify-content: space-between;
 
   & * { box-sizing: border-box; margin: 0; }
+  /* the edge of the glass, lit from above; on top, so photos have it too */
+  &::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--rim), inset 0 1px 0 var(--lit); pointer-events: none; }
   & header, & footer { display: flex; justify-content: space-between; align-items: baseline; gap: .8em; white-space: nowrap; }
   & header span, & footer span:last-child { overflow: hidden; text-overflow: ellipsis; }
-  & h1 { font-size: 1.08em; line-height: 1.4; font-weight: 600; }
+  & h1 { font-size: 1.08em; line-height: 1.4; font-weight: 600; letter-spacing: 0; }
   & .mut { color: var(--mut); }
   & b, & strong { font-weight: 600; font-variant-numeric: tabular-nums; }
   & .note { margin: auto 0; line-height: 1.45; }
@@ -29,7 +34,7 @@
 
   & .bars { flex: 1; margin-top: .7em; display: flex; flex-direction: column; justify-content: space-evenly; }
   & .bar > div { display: flex; align-items: baseline; gap: .6em; white-space: nowrap; }
-  & .bar b { margin-left: auto; font-size: 1.15em; line-height: 1.2; }
+  & .bar b { margin-left: auto; font-size: 1.25em; line-height: 1.1; letter-spacing: -.01em; }
   & .bar > span { display: block; margin-top: .25em; }
   & .bar i { display: block; border-radius: 99px; }
   & .bar > i { margin-top: .3em; overflow: hidden; background: var(--track); }
@@ -48,7 +53,7 @@
   & .laptop { fill: none; stroke: var(--ink); stroke-width: 3.4; stroke-linejoin: round; stroke-linecap: round; }
   & .bolt { fill: var(--ink); }
   & .pct { width: 100%; display: flex; align-items: baseline; justify-content: space-between; white-space: nowrap; }
-  & .pct b { font-size: 1.75em; line-height: 1.1; }
+  & .pct b { font-size: 1.75em; line-height: 1.1; letter-spacing: -.02em; }
   & .pct span { font-size: .92em; }
   & .narrow .pct { flex-direction: column; }
   & .battery.wide { flex-direction: row; align-items: center; justify-content: flex-start; gap: 1.3em; }
@@ -63,4 +68,48 @@
   & .h { stroke-width: 4; }
   & .m { stroke-width: 3; }
   & .s { stroke: var(--c); fill: var(--c); stroke-width: 1.1; stroke-linecap: round; }
+
+  & img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+
+  /* large text: the display cut of the font, tighter */
+  & .big, & .now b, & .pct b { font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+  & .big { font-size: 5em; line-height: 1; letter-spacing: -.03em; color: var(--c); white-space: nowrap; }
+  & .count { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: .6em; white-space: nowrap; }
+  & .count.wide { flex: 1; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: 1.2em; }
+  & .count.wide div { min-width: 0; }
+  & .count.wide span { display: block; }
+  &[data-w=countdown] h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  & .month { flex: 1; margin-top: .3em; display: grid; grid-template: 1.5em repeat(var(--rows), 1fr) / repeat(7, 1fr); place-items: center; }
+  & .month i { position: relative; z-index: 0; font-style: normal; font-weight: 500; font-size: var(--day); line-height: 1.1; text-align: center; font-variant-numeric: tabular-nums; }
+  & .month small { display: block; font-size: max(9px, .66em); font-weight: 400; line-height: 1.1; color: var(--mut); }
+  & .month .off { color: var(--mut); }
+  & .month .today, & .month .today small { color: var(--on); }
+  & .month .today { font-weight: 600; }
+  & .month .today::before { content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--c); transform: translate(-50%, -50%); }
+
+  & .weather { flex: 1; margin-top: .3em; display: flex; flex-direction: column; justify-content: space-evenly; }
+  & .weather.wide { flex-direction: row; align-items: center; justify-content: space-between; gap: 1em; }
+  & .now { display: flex; align-items: center; gap: .7em; white-space: nowrap; }
+  & .now b { display: block; font-size: 2.3em; line-height: 1; font-weight: 400; letter-spacing: -.03em; }
+  & .days { display: flex; justify-content: space-between; text-align: center; }
+  & .days > div { display: flex; flex-direction: column; align-items: center; }
+  & .weather.wide .days { gap: 1em; }
+  & .now .mut { display: block; margin-top: .15em; }
+  & .art { display: block; flex: none; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  & .sun { fill: #f7a823; stroke: #f7a823; stroke-width: 1.7; }
+  & .moon { fill: #a9b4e8; }
+  & .cloud { fill: color-mix(in srgb, var(--ink) 30%, #b4c4d8); }
+  & .drop { stroke: var(--c); stroke-width: 2; }
+  & .fog { stroke: var(--mut); stroke-width: 1.7; }
+}
+
+/* liquid glass: a bright line where light enters the rounded edge and a weaker one where it leaves, and a soft glow inside */
+[data-material=liquid] .card::after, .card[data-material=liquid]::after, .liquid::after {
+  padding: 1.2px; box-shadow: none; background: linear-gradient(140deg, #ffffffd9, #ffffff3d 28%, #ffffff14 55%, #ffffff33 78%, #ffffff94);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+[data-material=liquid] .card::before, .card[data-material=liquid]::before, .liquid::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: inset 0 0 16px #ffffff24, inset 0 7px 12px -8px #ffffff80, inset 0 -8px 14px -10px #ffffff57;
 }

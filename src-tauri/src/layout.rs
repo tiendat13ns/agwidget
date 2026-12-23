@@ -7,7 +7,7 @@ fn overlap(a: i32, a_len: i32, b: i32, b_len: i32) -> bool {
     a < b + b_len && b < a + a_len
 }
 
-fn touches(a: &Rect, b: &Rect) -> bool {
+pub fn touches(a: &Rect, b: &Rect) -> bool {
     overlap(a[0], a[2], b[0], b[2]) && overlap(a[1], a[3], b[1], b[3])
 }
 
@@ -43,6 +43,24 @@ pub fn arrange(me: Rect, size: (i32, i32), others: &[Rect], screen: Rect) -> ((i
         })
         .collect();
     (mine, moved)
+}
+
+/// The first free spot for a new widget: down the right side of `screen`, then further left.
+pub fn place(size: (i32, i32), others: &[Rect], screen: Rect, gap: i32) -> (i32, i32) {
+    let [sx, sy, sw, sh] = screen;
+    let (mut rights, mut tops) = (vec![sx + sw - gap], vec![sy + gap]);
+    for o in others {
+        rights.extend([o[0] + o[2], o[0] - gap]);
+        tops.push(o[1] + o[3] + gap);
+    }
+    let mut spots: Vec<_> = rights.iter().flat_map(|r| tops.iter().map(move |t| (r - size.0, *t))).collect();
+    spots.sort_by_key(|&(x, y)| (-x, y));
+    let m = gap / 2; // a little closer than usual is fine, as the user may have placed things by hand
+    let free = |&(x, y): &(i32, i32)| {
+        let me = [x - m, y - m, size.0 + 2 * m, size.1 + 2 * m];
+        x >= sx && x + size.0 <= sx + sw && y >= sy && y + size.1 <= sy + sh && !others.iter().any(|o| touches(&me, o))
+    };
+    spots.into_iter().find(free).unwrap_or((sx + gap, sy + gap))
 }
 
 /// While dragging: pull `me` to the screen edges, and to the edges of other widgets, when it is within `near` pixels.
@@ -105,6 +123,18 @@ mod tests {
         assert_eq!(snap([1558, 214, 340, 176], SCREEN, &STACK[..1], 16, 10), (1564, 208));
         // to the left of another widget: same top edge, one gap apart
         assert_eq!(snap([1202, 20, 340, 176], SCREEN, &STACK[..1], 16, 10), (1208, 16));
+    }
+
+    #[test]
+    fn a_new_widget_goes_below_the_others_then_to_the_next_column() {
+        assert_eq!(place((340, 176), &[], SCREEN, 16), (1564, 16));
+        assert_eq!(place((162, 162), &STACK, SCREEN, 16), (1742, 592));
+        // a hole in the column is used first
+        assert_eq!(place((340, 176), &[STACK[0], STACK[2]], SCREEN, 16), (1564, 208));
+        // no room below: next to the column
+        assert_eq!(place((340, 700), &STACK, SCREEN, 16), (1208, 16));
+        // nothing fits: still on the screen
+        assert_eq!(place((340, 176), &[SCREEN], SCREEN, 16), (16, 16));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 {
   "identifier": "default",
-  "windows": ["claude", "github", "gitlab", "clock", "battery", "settings"],
+  "windows": ["*"],
   "permissions": ["core:default"]
 }
