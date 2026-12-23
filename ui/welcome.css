@@ -1,0 +1,32 @@
+/* The welcome window, on top of settings.css */
+body { display: block; }
+.step { height: 100vh; display: flex; flex-direction: column; padding: 22px 26px 18px; }
+.step > header { flex: none; display: flex; align-items: center; gap: 16px; }
+.step > header img { width: 52px; height: 52px; }
+h1 { font: 650 24px/1.25 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.017em; white-space: normal; }
+.step > header p { margin-top: 2px; color: var(--dim); }
+.step > footer { flex: none; display: flex; align-items: center; gap: 18px; padding-top: 16px; }
+.step > footer span { flex: 1; color: var(--dim); }
+.step > footer button.main { width: auto; height: 34px; padding: 0 22px; border-radius: 17px; font-weight: 600; }
+.step > footer button:not(.main) { height: 34px; border-radius: 17px; }
+
+#kinds { flex: 1; min-height: 0; list-style: none; margin-top: 18px; padding: 3px; display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: 1fr 1fr; gap: 12px; overflow-y: auto; }
+.pick { position: relative; display: block; height: 100%; padding: 8px 8px 10px; background: var(--panel); border-radius: 16px; box-shadow: 0 0 0 1px var(--edge); transition: scale .5s var(--spring), box-shadow .2s ease-out; }
+.pick:hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent); }
+.pick:active { scale: .97; transition-duration: .1s; }
+.pick:has(:checked) { box-shadow: 0 0 0 2.5px var(--acc); }
+.pick:has(:focus-visible) { outline: 2px solid var(--acc); outline-offset: 4px; }
+.pick .shelf { height: 112px; }
+.pick > b { display: block; padding: 0 4px; font-weight: 600; }
+.pick > small { padding: 2px 4px 0; }
+.pick > input { position: absolute; opacity: 0; pointer-events: none; }
+/* the check mark arrives in the corner of the example */
+.pick::after { content: ""; position: absolute; right: 14px; top: 14px; width: 24px; height: 24px; border-radius: 50%; box-shadow: 0 1px 5px #0006;
+  background: var(--acc) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.600' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 12.500l3.500 3.500 6.500-7'/%3E%3C/svg%3E");
+  opacity: 0; scale: .5; transition: scale .4s var(--spring), opacity .15s; }
+.pick:has(:checked)::after { opacity: 1; scale: 1; }
+
+#setup main { flex: 1; min-height: 0; overflow-y: auto; margin-top: 18px; padding: 1px; display: flex; flex-direction: column; gap: 12px; }
+#setup section { flex: none; }
+#setup .head h2 { color: var(--text); font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { .pick::after { scale: 1; } }

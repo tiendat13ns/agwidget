@@ -2,7 +2,11 @@
 
 Small Mac-style widgets that live on the Windows desktop, just above the wallpaper. Built with Tauri (Rust + plain HTML/CSS/JS).
 
-> Early work in progress. There is no installer yet. See [PLAN.md](PLAN.md) for what comes next.
+> Early work in progress. There is no release to download yet, so build it yourself for now. See [PLAN.md](PLAN.md) for what comes next.
+
+## First start
+
+A welcome window shows every widget. Choose the ones you want, fill in what they need, and decide whether agwidget starts with Windows. Nothing appears on the desktop before you finish. Everything can be changed later in Settings, behind the agwidget icon next to the clock in the taskbar.
 
 ## Widgets
 
@@ -37,9 +41,13 @@ The numbers appear after your next message in a new Claude Code session, and cha
 
 The **Claude Code** widget needs no plugin. While it is on the desktop, the app goes through the session files in `~/.claude/projects` and counts the messages you sent. It keeps only a number and the half hour of each message, in `activity.json` next to its settings, so the graph outlives the sessions that Claude Code deletes after 30 days.
 
+## Updates
+
+A copy from the installer asks GitHub for a newer release when it starts and every six hours. If there is one, Settings and the menus show it; the app downloads and installs it only when you press **Update now**, after checking its SHA-256 against the one GitHub gives. A copy you built yourself does not update itself.
+
 ## Privacy
 
-Everything stays on your PC. The app only contacts GitHub, the GitLab server you enter, and Open-Meteo for the weather widget. Open-Meteo receives the city you search for and the coordinates of the one you choose; the app never asks Windows for your location. The GitLab token is stored in Windows Credential Manager and is sent only to that server. Settings are in `%APPDATA%\local.widgets.desktop`.
+Everything stays on your PC. The app only contacts GitHub, for your contributions and for updates, the GitLab server you enter, and Open-Meteo for the weather widget. Open-Meteo receives the city you search for and the coordinates of the one you choose; the app never asks Windows for your location. The GitLab token is stored in Windows Credential Manager and is sent only to that server. Settings are in `%APPDATA%\local.widgets.desktop`.
 
 ## Build
 
@@ -50,7 +58,13 @@ npm install
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-This builds `app\widgets.exe` and starts it. Add `-Clean` to delete the temporary build files (2–4 GB) afterwards. The first run turns on "Start with Windows"; you can turn it off in Settings.
+This builds `app\widgets.exe` and starts it. Add `-Clean` to delete the temporary build files (2–4 GB) afterwards.
+
+To make a release:
+
+1. Set the version in `src-tauri/Cargo.toml`.
+2. Run `build.ps1 -Installer`. It makes `app\agwidget_<version>_x64-setup.exe`.
+3. Create a GitHub release with the tag `v<version>` and attach that file, keeping the end of its name (`-setup.exe`). The text of the release is what users see under **What's new**.
 
 ## Layout of the code
 
@@ -62,9 +76,12 @@ This builds `app\widgets.exe` and starts it. Add `-Clean` to delete the temporar
 | `ui/lunar.js` | Vietnamese lunar calendar |
 | `ui/look.js` | Turns the saved appearance into CSS variables |
 | `ui/settings.*` | The Settings window |
+| `ui/welcome.*` | The welcome window of the first start |
+| `ui/setup.js` | Examples, account status and city search, shared by both windows |
 | `src-tauri/src/main.rs` | Windows, tray, saved state, data requests |
 | `src-tauri/src/claude.rs`, `claude-plugin/` | Connects to Claude Code, and the plugin that hands over the plan usage |
 | `src-tauri/src/activity.rs` | Counts the messages in Claude Code's session files |
+| `src-tauri/src/update.rs` | Finds, checks and installs new versions |
 | `src-tauri/src/layout.rs` | Snapping, finding a free spot, and moving neighbors when a widget is resized; pure and unit-tested |
 | `src-tauri/src/desktop.rs` | Windows API calls: pinning to the desktop, wallpaper, credentials, battery |
 

@@ -28,7 +28,8 @@ body::before { content: ""; position: absolute; z-index: -1; inset: -30px; backg
 nav { position: relative; margin: 10px 4px 10px 10px; border-radius: 20px; background: color-mix(in srgb, var(--pane) var(--clear, 80%), transparent); box-shadow: 0 8px 28px #0000002e; }
 nav::before { z-index: 1; } nav::after { content: ""; position: absolute; z-index: 1; inset: 0; border-radius: inherit; pointer-events: none; }
 #navGlass { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; border-radius: inherit; }
-nav > div { position: absolute; inset: 0; padding: 16px 8px 10px; overflow-y: auto; border-radius: inherit; }
+nav > div { position: absolute; inset: 0; display: flex; flex-direction: column; border-radius: inherit; overflow: hidden; }
+.scroll { flex: 1; min-height: 0; padding: 16px 8px 10px; overflow-y: auto; }
 nav h2 { padding: 0 10px 6px; font-size: 12px; }
 nav ul { list-style: none; padding: 0; }
 nav ul + .item { margin-bottom: 18px; }
@@ -42,6 +43,19 @@ nav li .item { padding-right: 58px; }
 .item[aria-current=true] { background: color-mix(in srgb, var(--text) 13%, transparent); box-shadow: inset 0 1px 0 #ffffff26, inset 0 0 0 1px #ffffff0f; font-weight: 600; }
 .icon { flex: none; width: 24px; height: 24px; padding: 3.5px; border-radius: 7px; fill: none; stroke: #fff; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round;
   background: linear-gradient(#ffffff38, #ffffff00) color-mix(in srgb, var(--c, #7b7587) 88%, #000); }
+
+/* the notice about a new version, at the foot of the list */
+#update { position: relative; flex: none; margin: 0 8px 8px; padding: 11px 12px 12px; border-radius: 14px; background: var(--panel); box-shadow: 0 0 0 1px var(--edge), 0 2px 10px #0000001f; }
+#update b { display: block; padding-right: 18px; font-weight: 600; }
+#update .field { gap: 12px; margin-top: 8px; }
+#update .field:not(:has(:not([hidden]))) { display: none; }
+#updateGo { width: auto; }
+#update button { white-space: nowrap; }
+#updateLater { position: absolute; right: 10px; top: 9px; padding: 2px 4px; font-size: 11px; }
+#updateLater:hover { text-decoration: none; }
+progress { appearance: none; display: block; width: 100%; height: 4px; margin-top: 9px; border: 0; }
+progress::-webkit-progress-bar { background: var(--off); border-radius: 2px; }
+progress::-webkit-progress-value { background: var(--acc); border-radius: 2px; }
 
 /* ---------- Page ---------- */
 body > main { padding: 14px 16px 16px 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
@@ -68,12 +82,12 @@ section > h2, .head { padding-top: 10px; }
 .status.good { color: var(--good); }
 .tips p { padding: 5px 0; color: var(--dim); }
 .tips p:last-child { padding-bottom: 10px; }
-#version { padding: 0 16px; font-size: 12px; color: var(--dim); }
 
 /* ---------- Gallery ---------- */
 #gallery { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 #gallery li { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-content: start; padding: 8px 8px 10px; background: var(--panel); border-radius: 14px; box-shadow: 0 0 0 1px var(--edge); }
-.shelf { grid-column: 1 / -1; height: 100px; margin-bottom: 8px; border-radius: 8px; background: var(--wall, linear-gradient(120deg, #b9c7ba, #51604a)) center / cover; display: grid; place-items: center; overflow: hidden; }
+.shelf .card { position: absolute; left: 50%; top: 50%; translate: -50% -50%; }
+.shelf { position: relative; grid-column: 1 / -1; height: 100px; margin-bottom: 8px; border-radius: 8px; background: var(--wall, linear-gradient(120deg, #b9c7ba, #51604a)) center / cover; overflow: hidden; }
 #gallery h2 { align-self: center; padding-left: 4px; font-size: 14px; color: var(--text); }
 #gallery small { grid-column: 1 / -1; grid-row: 3; padding: 4px 4px 0; }
 #gallery button { height: 26px; padding: 0 13px; border-radius: 13px; font-size: 12.5px; font-weight: 600; color: var(--acc); }
@@ -142,4 +156,4 @@ input[type=range]:active::-webkit-slider-thumb { scale: 1.45; background: #fffff
 output { width: 44px; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition-property: opacity, color, background !important; } }
 .hint .link { font-size: inherit; color: var(--text); }
-main, html { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 25%, transparent) transparent; }
+main, html, .scroll { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 25%, transparent) transparent; }

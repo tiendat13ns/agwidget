@@ -4,6 +4,7 @@ mod activity;
 mod claude;
 mod desktop;
 mod layout;
+mod update;
 
 use layout::Rect;
 use serde::{Deserialize, Serialize};
@@ -134,8 +135,9 @@ enum Size {
 /// Options of one widget, such as the date of a countdown. The names and defaults are in ui/widgets.js.
 type Options = serde_json::Map<String, serde_json::Value>;
 
-/// Written by the app: which widgets there are, and everything about them except the look
-#[derive(Serialize, Deserialize)]
+/// Written by the app: which widgets there are, and everything about them except the look.
+/// The file does not exist until the user has chosen their first widgets (`first_run`).
+#[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
 struct Saved {
     widgets: Vec<String>,
@@ -144,21 +146,8 @@ struct Saved {
     options: HashMap<String, Options>,
     hidden: Vec<String>,
     locked: bool,
-    autostart_asked: bool,
-}
-
-impl Default for Saved {
-    fn default() -> Self {
-        Self {
-            widgets: ["claude", "github", "gitlab", "clock", "battery"].map(String::from).into(),
-            pos: HashMap::new(),
-            sizes: HashMap::new(),
-            options: HashMap::new(),
-            hidden: Vec::new(),
-            locked: false,
-            autostart_asked: false,
-        }
-    }
+    /// The version that ran last
+    version: String,
 }
 
 struct SavedState(Mutex<Saved>);
@@ -203,6 +192,9 @@ fn read_json<T: for<'a> Deserialize<'a> + Default>(p: PathBuf) -> T {
 
 fn save(app: &AppHandle) {
     let st = app.state::<SavedState>();
+    if first_run(app) && st.read(|s| s.widgets.is_empty()) {
+        return; // nothing chosen yet, so welcome the user again next time
+    }
     let text = st.read(|s| serde_json::to_string_pretty(s).unwrap());
     // write a temp file, then rename, so a power cut cannot corrupt the state
     let (p, tmp) = (dir(app).join("state.json"), dir(app).join("state.tmp"));
@@ -421,10 +413,12 @@ fn open_page(app: AppHandle, id: String) {
 
 // ---------- Settings window ----------
 
-/// `page`: a widget id, "style" or "general"
+/// `page`: a widget id, "style" or "general". Before the first widgets are chosen, this is the welcome window.
 fn show_settings(app: &AppHandle, page: &str) {
-    if let Some(w) = app.get_webview_window("settings") {
-        let _ = app.emit_to("settings", "page", page);
+    let welcome = first_run(app);
+    let label = if welcome { "welcome" } else { "settings" };
+    if let Some(w) = app.get_webview_window(label) {
+        let _ = app.emit_to(label, "page", page);
         let _ = w.unminimize();
         let _ = w.set_focus();
         return;
@@ -433,11 +427,12 @@ fn show_settings(app: &AppHandle, page: &str) {
     let (app, page) = (app.clone(), page.to_string());
     std::thread::spawn(move || {
         let room = app.primary_monitor().ok().flatten().map_or(720.0, |m| m.size().height as f64 / m.scale_factor() - 110.0);
-        let win = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
-            .title("Widgets")
+        let (title, size) = if welcome { ("Welcome to agwidget", (860.0, 590.0)) } else { ("Widgets", (780.0, 680.0)) };
+        let win = WebviewWindowBuilder::new(&app, label, WebviewUrl::App(format!("{label}.html").into()))
+            .title(title)
             .additional_browser_args(BROWSER)
             .initialization_script(format!("window.__PAGE = {};", serde_json::to_string(&page).unwrap()))
-            .inner_size(780.0, room.min(680.0))
+            .inner_size(size.0, room.min(size.1))
             .resizable(false)
             .maximizable(false)
             .center()
@@ -446,6 +441,100 @@ fn show_settings(app: &AppHandle, page: &str) {
             revive(&w);
         }
     });
+}
+
+fn first_run(app: &AppHandle) -> bool {
+    !dir(app).join("state.json").exists()
+}
+
+/// The end of the welcome window: the chosen kinds of widgets with their options
+#[tauri::command(async)]
+fn finish_welcome(app: AppHandle, widgets: Vec<(String, Options)>, autostart: bool) {
+    let _one = CHANGING.lock().unwrap();
+    if !first_run(&app) {
+        return;
+    }
+    let chosen: Vec<_> = widgets
+        .into_iter()
+        .filter_map(|(name, o)| kind(&name).map(|k| (if k.many { format!("{}-1", k.name) } else { k.name.into() }, o)))
+        .collect();
+    app.state::<SavedState>().write(|s| {
+        s.widgets = chosen.iter().map(|(id, _)| id.clone()).collect();
+        s.options = chosen.iter().filter(|(_, o)| !o.is_empty()).cloned().collect();
+    });
+    // on or off as the user chose; a failure is not worth stopping for, Settings shows the real state
+    set_autostart(app.clone(), autostart);
+    save(&app);
+    for (id, _) in &chosen {
+        let _ = create_widget(&app, id, true);
+    }
+    save(&app);
+    if let Some(w) = app.get_webview_window("welcome") {
+        let _ = w.close();
+    }
+}
+
+// ---------- Updates ----------
+
+#[tauri::command]
+fn update_state(app: AppHandle) -> update::State {
+    update::state(&app)
+}
+
+/// Is there a newer version? Errors: "source" (this copy cannot update itself), "offline", or what went wrong
+#[tauri::command(async)]
+fn update_check(app: AppHandle) -> Result<bool, String> {
+    if !update::installed() {
+        return Err("source".into());
+    }
+    let found = update::check(&app, true)?;
+    refresh_tray(&app);
+    Ok(found)
+}
+
+#[tauri::command(async)]
+fn update_install(app: AppHandle) {
+    save(&app);
+    update::install(&app);
+}
+
+#[tauri::command(async)]
+fn update_later(app: AppHandle) {
+    update::later(&app);
+    refresh_tray(&app);
+}
+
+/// What is new in a version
+#[tauri::command]
+fn open_release(app: AppHandle) {
+    let version = update::waiting(&app).unwrap_or(app.package_info().version.to_string());
+    desktop::open(&format!("https://github.com/tiendat13ns/agwidget/releases/tag/v{version}"));
+}
+
+/// Look for a new version soon after the start, then every six hours
+fn watch_updates(app: AppHandle) {
+    update::clean();
+    let version = app.package_info().version.to_string();
+    let last = app.state::<SavedState>().write(|s| std::mem::replace(&mut s.version, version.clone()));
+    if last != version && !first_run(&app) {
+        save(&app);
+        if !last.is_empty() && update::installed() {
+            update::set(&app, update::State::Updated { version });
+        }
+    }
+    if !update::installed() {
+        return;
+    }
+    if app.autolaunch().is_enabled().unwrap_or(false) {
+        let _ = app.autolaunch().enable(); // this copy, not one from another folder
+    }
+    std::thread::sleep(Duration::from_secs(20));
+    loop {
+        if update::check(&app, false).is_ok() {
+            refresh_tray(&app);
+        }
+        std::thread::sleep(Duration::from_secs(6 * 3600));
+    }
 }
 
 #[tauri::command]
@@ -819,13 +908,17 @@ async fn widget_menu(app: AppHandle, window: WebviewWindow) -> Result<(), String
     let locked = app.state::<SavedState>().read(|s| s.locked);
     let item = |id: &str, text: &str| MenuItem::with_id(&app, format!("{id}:{}", window.label()), text, true, None::<&str>);
     let menu = || -> tauri::Result<Menu<_>> {
-        Menu::with_items(&app, &[
+        let menu = Menu::with_items(&app, &[
             &item("settings", &format!("{} settings", k.title))?,
             &item("refresh", "Refresh")?,
             &CheckMenuItem::with_id(&app, "lock:", "Lock positions", true, locked, None::<&str>)?,
             &PredefinedMenuItem::separator(&app)?,
             &item("hide", &format!("Hide {}", k.title))?,
-        ])
+        ])?;
+        if let Some(v) = update::waiting(&app) {
+            menu.insert_items(&[&item("update", &format!("Update to {v}"))?, &PredefinedMenuItem::separator(&app)?], 0)?;
+        }
+        Ok(menu)
     };
     menu().and_then(|m| window.popup_menu(&m)).map_err(|e| e.to_string())
 }
@@ -845,6 +938,11 @@ fn on_menu(app: &AppHandle, id: &str) {
         "hide" => {
             let (app, id) = (app.clone(), label.to_string());
             std::thread::spawn(move || set_visible(app, id, false));
+        }
+        "update" => {
+            show_settings(app, "general");
+            let app = app.clone();
+            std::thread::spawn(move || update_install(app));
         }
         "quit" => {
             save(app);
@@ -936,13 +1034,25 @@ fn close_widget(app: &AppHandle, id: &str) {
     }
 }
 
+fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+    let menu = Menu::with_items(app, &[&item("settings:", "Settings")?, &item("refresh:", "Refresh")?, &item("quit:", "Quit")?])?;
+    if let Some(v) = update::waiting(app) {
+        menu.insert_items(&[&item("update:", &format!("Update to {v}"))?, &PredefinedMenuItem::separator(app)?], 0)?;
+    }
+    Ok(menu)
+}
+
+/// Show or hide the update in the menu of the tray icon
+fn refresh_tray(app: &AppHandle) {
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("main"), tray_menu(app)) {
+        let _ = tray.set_menu(Some(menu));
+    }
+}
+
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let menu = Menu::with_items(app, &[
-        &MenuItem::with_id(app, "settings:", "Settings", true, None::<&str>)?,
-        &MenuItem::with_id(app, "refresh:", "Refresh", true, None::<&str>)?,
-        &MenuItem::with_id(app, "quit:", "Quit", true, None::<&str>)?,
-    ])?;
-    TrayIconBuilder::new()
+    let menu = tray_menu(app)?;
+    TrayIconBuilder::with_id("main")
         .icon(app.default_window_icon().unwrap().clone())
         .tooltip("Widgets")
         .menu(&menu)
@@ -966,18 +1076,14 @@ fn main() {
             claude_usage, claude_activity, claude_state, claude_connect, battery, contributions, open_page, wallpaper, wallpaper_image, open_settings, open_token_page,
             get_settings, save_accounts, remove_token, set_visible, add_widget, remove_widget, set_autostart, reset_layout,
             get_options, set_options, photo, pick_photo, weather, find_city,
+            finish_welcome, update_state, update_check, update_install, update_later, open_release,
             get_look, set_look, set_size, set_locked, start_drag, widget_menu
         ])
         .setup(|app| {
             let h = app.handle().clone();
             app.manage(Resizing::default());
+            app.manage(update::Updates::default());
             app.manage(SavedState(Mutex::new(read_json(dir(&h).join("state.json")))));
-            // First run of a release build: turn on start with Windows (can be turned off in the tray)
-            if !cfg!(debug_assertions) && !h.state::<SavedState>().read(|s| s.autostart_asked) {
-                let _ = h.autolaunch().enable();
-                h.state::<SavedState>().write(|s| s.autostart_asked = true);
-                save(&h);
-            }
             for id in h.state::<SavedState>().read(|s| s.widgets.iter().filter(|id| !s.hidden.contains(id)).cloned().collect::<Vec<_>>()) {
                 create_widget(&h, &id, false)?;
             }
@@ -985,6 +1091,11 @@ fn main() {
             let plugin = dir(&h).join("claude-plugin");
             std::thread::spawn(move || if claude::connected() && plugin.is_dir() { claude::write_plugin(&plugin) } else { Ok(()) });
             build_tray(&h)?;
+            if first_run(&h) {
+                show_settings(&h, "");
+            }
+            let a = h.clone();
+            std::thread::spawn(move || watch_updates(a));
             desktop::restart_if_frozen();
 
             // Save positions when they change; put widgets back when monitors change; restart if Explorer restarts (the old desktop window takes the widgets with it)

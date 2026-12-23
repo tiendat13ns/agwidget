@@ -14,8 +14,7 @@ Goal: turn a personal tool into something other people can install and enjoy wit
 
 | Severity | Problem |
 |---|---|
-| High | First run shows all five widgets, including empty ones without an account |
-| Low | "Start with Windows" is turned on without asking |
+| Medium | Uninstalling does not take the Claude Code plugin out of Claude Code |
 
 ---
 
@@ -107,9 +106,9 @@ Later, if wanted: now playing, tasks from agnote, CPU and memory. Not planned: n
 ## Phase 2: ready for other people
 
 ### 2.1 First run
-- [ ] Welcome window: choose widgets, then enter only the accounts those widgets need.
-- [ ] Ask about "Start with Windows" instead of turning it on.
-- [ ] Nothing appears on the desktop until the user has chosen.
+- [x] Welcome window: choose widgets, then enter only the accounts those widgets need.
+- [x] Ask about "Start with Windows" instead of turning it on.
+- [x] Nothing appears on the desktop until the user has chosen. Closing the window early is fine: it comes back the next time.
 
 ### 2.2 Memory
 - Hidden widgets without a window: moved to phase 1.5.
@@ -136,10 +135,11 @@ Rules: no scraping and no reading of login tokens.
 
 ## Phase 3: release
 
-- [ ] Rename the app from `widgets` to `agwidget`, including the exe, tray, data folder, autostart entry and stored token. Move existing data over, and install the Claude Code plugin again, because it loads from the data folder.
+- [ ] Before the first release, because the installer and the updates depend on it: rename the app from `widgets` to `agwidget`, including the exe, tray, data folder, autostart entry and stored token. Move existing data over, and install the Claude Code plugin again, because it loads from the data folder.
 - [x] Choose a license (MIT).
-- [ ] NSIS installer that also installs WebView2 when it is missing.
-- [ ] Update notice that the user clicks to install, as in agnote.
+- [x] NSIS installer (`build.ps1 -Installer`) that also installs WebView2 when it is missing.
+- [x] Update notice that the user clicks to install, as in agnote. It reads the latest GitHub release, so it does nothing before the first one.
+- [ ] Take the Claude Code plugin out when the app is uninstalled.
 - [ ] Vietnamese and English interface.
 - [ ] Screenshots in the README, then the first GitHub Release.
 

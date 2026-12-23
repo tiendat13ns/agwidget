@@ -7,12 +7,21 @@
   <nav aria-label="Settings" class="liquid">
     <canvas id="navGlass"></canvas>
     <div>
+    <div class="scroll">
     <h2>Widgets</h2>
     <ul id="list"></ul>
     <button type="button" class="item" data-page="add">Add widget</button>
     <h2>App</h2>
     <button type="button" class="item" data-page="style">Style</button>
     <button type="button" class="item" data-page="general">General</button>
+    </div>
+    <div id="update" role="status" hidden>
+      <button type="button" class="link" id="updateLater" aria-label="Later">✕</button>
+      <b id="updateTitle"></b>
+      <small id="updateLine"></small>
+      <progress id="updateBar" max="100"></progress>
+      <span class="field"><button type="button" class="main" id="updateGo"></button><button type="button" class="link" id="updateNews">What's new</button></span>
+    </div>
     </div>
   </nav>
 
@@ -121,13 +130,16 @@
         <p>Drag a widget to move it. It lines up with screen edges and other widgets; hold Alt to place it freely.</p>
         <p>Right-click a widget for its options. Double-click it to open the page or app behind it.</p>
       </section>
-      <p id="version"></p>
+      <section>
+        <div class="row"><span><span id="version"></span><small id="updateText" role="status"></small></span><button type="button" id="updateCheck">Check for updates</button></div>
+      </section>
     </div>
   </main>
   <script src="look.js"></script>
   <script src="glass.js"></script>
   <script src="lunar.js"></script>
   <script src="widgets.js"></script>
+  <script src="setup.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

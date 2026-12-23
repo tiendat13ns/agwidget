@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<link rel="stylesheet" href="settings.css">
+<link rel="stylesheet" href="card.css">
+<link rel="stylesheet" href="welcome.css">
+<body>
+  <div class="step" id="choose">
+    <header><img src="icon.svg" alt=""><div><h1>Choose your widgets</h1><p>They sit on your desktop, just above the wallpaper. You can add, change and remove them at any time.</p></div></header>
+    <ul id="kinds"></ul>
+    <footer><span id="count" role="status"></span><button type="button" class="main" id="next">Continue</button></footer>
+  </div>
+
+  <div class="step" id="setup" hidden>
+    <header><img src="icon.svg" alt=""><div><h1 id="setupTitle"></h1><p id="setupText"></p></div></header>
+    <main>
+      <section data-for="claude">
+        <div class="head"><h2>Claude</h2><span class="status" id="claudeStatus" role="status"></span></div>
+        <div class="row"><small id="claudeText"></small><button type="button" id="claudeButton" hidden></button></div>
+      </section>
+      <section data-for="github">
+        <div class="head"><h2>GitHub</h2><span class="status" id="githubStatus" role="status"></span></div>
+        <label class="row">Username<input name="github_user" spellcheck="false"></label>
+      </section>
+      <section data-for="gitlab">
+        <div class="head"><h2>GitLab</h2><span class="status" id="gitlabStatus" role="status"></span></div>
+        <label class="row">Address<input name="gitlab_url" spellcheck="false" placeholder="https://gitlab.com"></label>
+        <label class="row"><span>Username<small>To count private projects, add a token in Settings later</small></span><input name="gitlab_user" spellcheck="false"></label>
+      </section>
+      <section data-for="photo">
+        <div class="head"><h2>Photo</h2></div>
+        <div class="row"><span id="photoPath" class="path">Nothing chosen yet</span><span class="field"><button type="button" id="pickFile">Choose photo</button><button type="button" id="pickFolder">Choose folder</button></span></div>
+      </section>
+      <section data-for="countdown">
+        <div class="head"><h2>Countdown</h2></div>
+        <label class="row">Name<input id="name" maxlength="40"></label>
+        <label class="row">Date<input id="date" type="date" min="1900-01-01" max="2999-12-31"></label>
+      </section>
+      <section data-for="weather">
+        <div class="head"><h2>Weather</h2><span class="status" id="cityStatus" role="status"></span></div>
+        <div class="row"><label for="city">City</label><span class="field"><input id="city" spellcheck="false" maxlength="60"><button type="button" class="main" id="findCity">Find</button></span></div>
+        <div id="cities"></div>
+      </section>
+      <section>
+        <label class="row"><span>Start with Windows<small>Your widgets are there as soon as you sign in</small></span><input type="checkbox" role="switch" id="autostart" checked></label>
+      </section>
+    </main>
+    <footer><button type="button" id="back">Back</button><span>Settings are behind the agwidget icon, next to the clock in the taskbar.</span><button type="button" class="main" id="finish">Add to desktop</button></footer>
+  </div>
+  <script src="look.js"></script>
+  <script src="lunar.js"></script>
+  <script src="widgets.js"></script>
+  <script src="setup.js"></script>
+  <script src="welcome.js"></script>
+</body>
+</html>
