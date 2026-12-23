@@ -1,4 +1,4 @@
-﻿# Build the release version into app\widgets.exe and restart it. Add -Clean to delete the temporary build files (a few GB).
+﻿# Build the release version into app\agwidget.exe and restart it. Add -Clean to delete the temporary build files (a few GB).
 # With -Installer, make only the installer for a release: app\agwidget_<version>_x64-setup.exe
 param([switch]$Clean, [switch]$Installer)
 # pick up a Rust install in a custom folder, even if this shell started before it was set
@@ -17,14 +17,14 @@ $me.PriorityClass = 'Normal'
 if ($Installer) {
   New-Item -ItemType Directory -Force app | Out-Null
   $setup = Get-ChildItem src-tauri\target\release\bundle\nsis\*-setup.exe | Sort-Object LastWriteTime | Select-Object -Last 1
-  Copy-Item $setup.FullName (Join-Path app ($setup.Name -replace '^[^_]+', 'agwidget')) -Force -ErrorAction Stop
+  Copy-Item $setup.FullName app -Force -ErrorAction Stop
   if ($Clean) { Remove-Item src-tauri\target -Recurse -Force }
   exit
 }
-$exe = Join-Path $PSScriptRoot 'app\widgets.exe'
-Get-Process widgets -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process
+$exe = Join-Path $PSScriptRoot 'app\agwidget.exe'
+Get-Process agwidget -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Stop-Process
 Start-Sleep 1
 New-Item -ItemType Directory -Force app | Out-Null
-Copy-Item src-tauri\target\release\widgets.exe $exe -Force -ErrorAction Stop
+Copy-Item src-tauri\target\release\agwidget.exe $exe -Force -ErrorAction Stop
 if ($Clean) { Remove-Item src-tauri\target -Recurse -Force }
 Start-Process $exe

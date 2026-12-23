@@ -47,7 +47,7 @@ A copy from the installer asks GitHub for a newer release when it starts and eve
 
 ## Privacy
 
-Everything stays on your PC. The app only contacts GitHub, for your contributions and for updates, the GitLab server you enter, and Open-Meteo for the weather widget. Open-Meteo receives the city you search for and the coordinates of the one you choose; the app never asks Windows for your location. The GitLab token is stored in Windows Credential Manager and is sent only to that server. Settings are in `%APPDATA%\local.widgets.desktop`.
+Everything stays on your PC. The app only contacts GitHub, for your contributions and for updates, the GitLab server you enter, and Open-Meteo for the weather widget. Open-Meteo receives the city you search for and the coordinates of the one you choose; the app never asks Windows for your location. The GitLab token is stored in Windows Credential Manager and is sent only to that server. Settings are in `%APPDATA%\io.github.tiendat13ns.agwidget`.
 
 ## Build
 
@@ -58,7 +58,7 @@ npm install
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-This builds `app\widgets.exe` and starts it. Add `-Clean` to delete the temporary build files (2–4 GB) afterwards.
+This builds `app\agwidget.exe` and starts it. Add `-Clean` to delete the temporary build files (2–4 GB) afterwards.
 
 To make a release:
 
@@ -81,6 +81,7 @@ To make a release:
 | `src-tauri/src/main.rs` | Windows, tray, saved state, data requests |
 | `src-tauri/src/claude.rs`, `claude-plugin/` | Connects to Claude Code, and the plugin that hands over the plan usage |
 | `src-tauri/src/activity.rs` | Counts the messages in Claude Code's session files |
+| `src-tauri/src/old_name.rs` | Moves the settings of a copy from before the app was called agwidget |
 | `src-tauri/src/update.rs` | Finds, checks and installs new versions |
 | `src-tauri/src/layout.rs` | Snapping, finding a free spot, and moving neighbors when a widget is resized; pure and unit-tested |
 | `src-tauri/src/desktop.rs` | Windows API calls: pinning to the desktop, wallpaper, credentials, battery |

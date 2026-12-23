@@ -135,7 +135,7 @@ Rules: no scraping and no reading of login tokens.
 
 ## Phase 3: release
 
-- [ ] Before the first release, because the installer and the updates depend on it: rename the app from `widgets` to `agwidget`, including the exe, tray, data folder, autostart entry and stored token. Move existing data over, and install the Claude Code plugin again, because it loads from the data folder.
+- [x] Rename the app from `widgets` to `agwidget`: exe, tray, data folder, autostart entry and stored token. An older copy's data is moved over at the first start; its Claude Code plugin keeps working from the old folder.
 - [x] Choose a license (MIT).
 - [x] NSIS installer (`build.ps1 -Installer`) that also installs WebView2 when it is missing.
 - [x] Update notice that the user clicks to install, as in agnote. It reads the latest GitHub release, so it does nothing before the first one.

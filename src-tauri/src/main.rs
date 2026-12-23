@@ -4,6 +4,7 @@ mod activity;
 mod claude;
 mod desktop;
 mod layout;
+mod old_name;
 mod update;
 
 use layout::Rect;
@@ -56,7 +57,7 @@ fn kind(id: &str) -> Option<&'static Kind> {
 
 const GAP: f64 = 16.0;
 
-/// Accounts, edited in the Settings window: %APPDATA%\local.widgets.desktop\config.json
+/// Accounts, edited in the Settings window: %APPDATA%\io.github.tiendat13ns.agwidget\config.json
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
 struct Config {
@@ -255,7 +256,7 @@ fn claude_connect(app: AppHandle, on: bool) -> Result<(), String> {
     done
 }
 
-const TOKEN: &str = "widgets/gitlab-token";
+const TOKEN: &str = "agwidget/gitlab-token";
 
 fn looks_like_token(s: &str) -> bool {
     (20..=300).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
@@ -427,7 +428,7 @@ fn show_settings(app: &AppHandle, page: &str) {
     let (app, page) = (app.clone(), page.to_string());
     std::thread::spawn(move || {
         let room = app.primary_monitor().ok().flatten().map_or(720.0, |m| m.size().height as f64 / m.scale_factor() - 110.0);
-        let (title, size) = if welcome { ("Welcome to agwidget", (860.0, 590.0)) } else { ("Widgets", (780.0, 680.0)) };
+        let (title, size) = if welcome { ("Welcome to agwidget", (860.0, 590.0)) } else { ("agwidget", (780.0, 680.0)) };
         let win = WebviewWindowBuilder::new(&app, label, WebviewUrl::App(format!("{label}.html").into()))
             .title(title)
             .additional_browser_args(BROWSER)
@@ -1054,7 +1055,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = tray_menu(app)?;
     TrayIconBuilder::with_id("main")
         .icon(app.default_window_icon().unwrap().clone())
-        .tooltip("Widgets")
+        .tooltip("agwidget")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, e| {
@@ -1081,6 +1082,7 @@ fn main() {
         ])
         .setup(|app| {
             let h = app.handle().clone();
+            old_name::take_over(&h, TOKEN);
             app.manage(Resizing::default());
             app.manage(update::Updates::default());
             app.manage(SavedState(Mutex::new(read_json(dir(&h).join("state.json")))));
@@ -1129,7 +1131,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("could not start widgets")
+        .expect("could not start agwidget")
         .run(|_, e| {
             if let RunEvent::ExitRequested { code: None, api, .. } = e {
                 api.prevent_exit();
