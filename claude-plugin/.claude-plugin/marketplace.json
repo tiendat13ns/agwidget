@@ -1,0 +1,5 @@
+{
+  "name": "agwidget",
+  "owner": { "name": "TienDat" },
+  "plugins": [{ "name": "agwidget-usage", "source": "./usage", "description": "Shares your plan usage with the Claude widget on your desktop" }]
+}

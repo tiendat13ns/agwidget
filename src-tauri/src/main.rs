@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod claude;
 mod desktop;
 mod layout;
 
@@ -232,10 +233,24 @@ fn profile_url(c: &Config, kind: &str) -> Option<String> {
     }
 }
 
-#[tauri::command]
-fn claude_usage(app: AppHandle) -> Result<String, String> {
-    let p = app.path().home_dir().map_err(|e| e.to_string())?.join(".claude/usage-status.json");
-    fs::read_to_string(p).map_err(|e| e.to_string())
+#[tauri::command(async)]
+fn claude_usage() -> Result<String, String> {
+    claude::usage()
+}
+
+/// (our plugin is on, Claude Code is on this PC)
+#[tauri::command(async)]
+fn claude_state() -> (bool, bool) {
+    (claude::connected(), !claude::programs().is_empty())
+}
+
+/// Add our plugin to Claude Code, or take it out again. Errors: "missing", "old", or what Claude Code said
+#[tauri::command(async)]
+fn claude_connect(app: AppHandle, on: bool) -> Result<(), String> {
+    let folder = dir(&app).join("claude-plugin");
+    let done = if on { claude::connect(&folder) } else { claude::disconnect(&folder) };
+    let _ = app.emit_to("claude", "refresh", true);
+    done
 }
 
 const TOKEN: &str = "widgets/gitlab-token";
@@ -861,7 +876,7 @@ fn main() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .on_menu_event(|app, e| on_menu(app, e.id().as_ref()))
         .invoke_handler(tauri::generate_handler![
-            claude_usage, battery, contributions, open_page, wallpaper, wallpaper_image, open_settings, open_token_page,
+            claude_usage, claude_state, claude_connect, battery, contributions, open_page, wallpaper, wallpaper_image, open_settings, open_token_page,
             get_settings, save_accounts, remove_token, set_visible, add_widget, remove_widget, set_autostart, reset_layout,
             get_options, set_options, photo, pick_photo, weather, find_city,
             get_look, set_look, set_size, set_locked, start_drag, widget_menu
@@ -880,6 +895,8 @@ fn main() {
                 create_widget(&h, &id, false)?;
             }
             desktop::keep_below_apps();
+            let plugin = dir(&h).join("claude-plugin");
+            std::thread::spawn(move || if claude::connected() && plugin.is_dir() { claude::write_plugin(&plugin) } else { Ok(()) });
             build_tray(&h)?;
             desktop::exit_if_frozen();
 

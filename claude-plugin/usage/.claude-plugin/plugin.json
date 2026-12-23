@@ -1,0 +1,1 @@
+{ "name": "agwidget-usage", "version": "1.0.0", "description": "Writes your 5-hour and weekly plan usage to ~/.claude/usage-status.json for the agwidget desktop widget. Reads nothing else and sends nothing." }

@@ -33,8 +33,13 @@
         <label class="row" id="colorRow">Color<input type="color" id="color"></label>
       </section>
 
+      <section id="claude">
+        <div class="head"><h2>Claude Code</h2><span class="status" id="claudeStatus" role="status"></span></div>
+        <div class="row"><small id="claudeText"></small><button type="button" id="claudeButton"></button></div>
+      </section>
+
       <form id="account" autocomplete="off" novalidate>
-        <div class="head"><h2>Account</h2><span id="status" role="status"></span></div>
+        <div class="head"><h2>Account</h2><span class="status" id="status" role="status"></span></div>
         <label class="row" data-for="github">Username<input name="github_user" spellcheck="false"></label>
         <label class="row" data-for="gitlab">Address<input name="gitlab_url" spellcheck="false" placeholder="https://gitlab.com"></label>
         <label class="row" data-for="gitlab">Username<input name="gitlab_user" spellcheck="false"></label>

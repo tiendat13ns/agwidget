@@ -8,7 +8,7 @@ Small Mac-style widgets that live on the Windows desktop, just above the wallpap
 
 | Widget | Shows | Needs |
 |---|---|---|
-| Claude | 5-hour and weekly plan usage, as rings or bars | A local file, `~/.claude/usage-status.json`, which nothing in this repo creates yet |
+| Claude | 5-hour and weekly plan usage, as rings or bars | Claude Code 2.1.292 or later, in a terminal or an editor, and a plan with usage limits such as Pro or Max |
 | GitHub | Contribution graph, today, streak | Your username |
 | GitLab | Contribution graph, today, streak | Address and username; a `read_user` token to count private projects |
 | Clock | Analog clock | Nothing |
@@ -27,6 +27,12 @@ Add and remove widgets in Settings. Photo, Countdown and Weather can be added mo
 - Set the width and height of each widget separately. The content rearranges to fit: a wider graph shows more weeks, a taller one has larger cells.
 - Two materials: frosted glass, or liquid glass, which is clear, bends the wallpaper at its edge, and turns light or dark to keep the text readable.
 - Settings also has colors, theme, opacity, blur, corners and accounts. Right-click a widget or left-click the tray icon to open it.
+
+## Claude usage
+
+Open the Claude widget in Settings and press **Connect**. This adds a small plugin, [claude-plugin](claude-plugin), to your Claude Code. Claude Code gives the plugin your 5-hour and weekly percentages, and the plugin saves them in `~/.claude/usage-status.json`, where the widget reads them. It reads no chats and no login, and uses no network. **Disconnect** removes the plugin and the file.
+
+The numbers appear after your next message in a new Claude Code session, and change only while you use Claude Code on this PC.
 
 ## Privacy
 
@@ -54,6 +60,7 @@ This builds `app\widgets.exe` and starts it. Add `-Clean` to delete the temporar
 | `ui/look.js` | Turns the saved appearance into CSS variables |
 | `ui/settings.*` | The Settings window |
 | `src-tauri/src/main.rs` | Windows, tray, saved state, data requests |
+| `src-tauri/src/claude.rs`, `claude-plugin/` | Connects to Claude Code, and the plugin that hands over the plan usage |
 | `src-tauri/src/layout.rs` | Snapping, finding a free spot, and moving neighbors when a widget is resized; pure and unit-tested |
 | `src-tauri/src/desktop.rs` | Windows API calls: pinning to the desktop, wallpaper, credentials, battery |
 

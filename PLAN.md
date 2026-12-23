@@ -14,7 +14,6 @@ Goal: turn a personal tool into something other people can install and enjoy wit
 
 | Severity | Problem |
 |---|---|
-| High | The Claude widget needs `usage-status.json`, which only a private add-on writes today |
 | High | First run shows all five widgets, including empty ones without an account |
 | Low | "Start with Windows" is turned on without asking |
 
@@ -117,10 +116,11 @@ Later, if wanted: now playing, tasks from agnote, CPU and memory. Not planned: n
 - [ ] Target: three widgets in 130 MB or less, measured as private working set.
 
 ### 2.3 Claude usage on any PC
-Open question, needs research before any promise. Rules: no scraping and no reading of login tokens.
-- [ ] Check whether Claude Code offers an official local source for plan usage, such as status line data.
-- [ ] If yes: add a setup button that explains what it changes and can undo it.
-- [ ] If no: hide the Claude widget when the file is missing.
+Rules: no scraping and no reading of login tokens.
+- [x] Official source: Claude Code hands plan limits to plugins with a hooks module ("mods"). They also run in the VS Code extension and the desktop app; the documentation of the status line, which has the same numbers, does not mention either.
+- [x] Connect and Disconnect buttons in Settings. They use Claude Code's own `claude plugin` commands and never edit its settings directly.
+- [ ] Try it on a second PC with a real account, from Connect to the first numbers.
+- [ ] Find the Claude Code inside the Claude desktop app, for people who have only that.
 
 ### 2.4 Reliability
 - [ ] Test Explorer restart, sleep and wake, plugging in and removing a monitor, and different display scaling per monitor.
@@ -130,7 +130,7 @@ Open question, needs research before any promise. Rules: no scraping and no read
 
 ## Phase 3: release
 
-- [ ] Rename the app from `widgets` to `agwidget`, including the exe, tray, data folder, autostart entry and stored token. Move existing data over.
+- [ ] Rename the app from `widgets` to `agwidget`, including the exe, tray, data folder, autostart entry and stored token. Move existing data over, and install the Claude Code plugin again, because it loads from the data folder.
 - [x] Choose a license (MIT).
 - [ ] NSIS installer that also installs WebView2 when it is missing.
 - [ ] Update notice that the user clicks to install, as in agnote.

@@ -63,9 +63,9 @@ section > h2, .head { padding-top: 10px; }
 #stage { flex: 0 1 214px; min-height: 150px; border-radius: 14px; background: var(--wall, linear-gradient(120deg, #b9c7ba, #51604a)) center / cover; display: grid; place-items: center; overflow: hidden; }
 .card { backdrop-filter: blur(var(--blur)) saturate(1.5); font-family: inherit; pointer-events: none; }
 .hint { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 12.5px; color: var(--dim); padding: 6px 0 10px; }
-#status { font-size: 12.5px; color: var(--dim); text-align: right; }
-#status.bad { color: var(--bad); }
-#status.good { color: var(--good); }
+.status { font-size: 12.5px; color: var(--dim); text-align: right; }
+.status.bad { color: var(--bad); }
+.status.good { color: var(--good); }
 .tips p { padding: 5px 0; color: var(--dim); }
 .tips p:last-child { padding-bottom: 10px; }
 #version { padding: 0 16px; font-size: 12px; color: var(--dim); }
@@ -100,6 +100,8 @@ button:not(.item) { height: 30px; padding: 0 15px; border-radius: 15px; backgrou
 button:not(.item, :disabled):hover { filter: brightness(1.08); }
 button:not(.item, :disabled):active { scale: .96; transition-duration: .1s; }
 button:disabled { opacity: .55; }
+#claudeText { flex: 1; }
+#claudeButton { width: auto; flex: none; }
 button.main { width: 72px; background: var(--acc); color: #fff; }
 button.link { height: auto; padding: 2px 0; background: none; box-shadow: none; color: var(--dim); font-size: 13px; }
 button.link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }

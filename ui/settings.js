@@ -77,6 +77,7 @@ Look.mq.addEventListener('change', () => wall && sidebar());
 async function loadData(k) {
   states[k] = await Widgets.load(k, optionsOf(k));
   if (k === id) { preview(); showStatus(); }
+  if (k === 'claude') showClaude();
 }
 setInterval(() => Widgets.tick(card), 1000);
 new ResizeObserver(() => { if (S && !$('stage').hidden) preview(); }).observe($('stage'));
@@ -100,7 +101,7 @@ function open(next) {
     all('[data-for]').forEach(e => { e.hidden = e.dataset.for !== kind; });
     extra.hidden = !Object.keys(optionsOf(id)).length;
     all('[data-kind]').forEach(e => { e.hidden = e.dataset.kind !== kind; });
-    $('claudeStyle').hidden = kind !== 'claude';
+    $('claudeStyle').hidden = $('claude').hidden = kind !== 'claude';
     $('colorRow').hidden = kind === 'photo';
     askRemove(false);
     showSize();
@@ -282,8 +283,42 @@ async function findCity() {
 $('findCity').addEventListener('click', findCity);
 $('city').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); findCity(); } });
 
+// ---------- Claude Code: a small plugin of ours hands over the plan usage ----------
+let busy = false;
+const claudeSays = (text, tone, line, button) => {
+  $('claudeStatus').textContent = text; $('claudeStatus').className = `status ${tone}`;
+  if (line) $('claudeText').textContent = line;
+  $('claudeButton').hidden = !button; $('claudeButton').disabled = busy;
+  $('claudeButton').textContent = button; $('claudeButton').classList.toggle('main', button === 'Connect');
+};
+async function showClaude() {
+  if (page !== 'claude' || busy) return;
+  const [on, found] = await invoke('claude_state'), { data } = states.claude || {};
+  if (busy) return;
+  const fresh = data && Date.now() - new Date(data.updatedAt) < 8 * 864e5;
+  if (on && fresh) return claudeSays('Connected', 'good', 'Updates while you use Claude Code.', 'Disconnect');
+  if (on) return claudeSays('Waiting for the first numbers', '', 'Send a message in a new Claude Code session. Needs a plan with usage limits, such as Pro or Max.', 'Disconnect');
+  if (fresh) return claudeSays('Connected', 'good', 'Another plugin on this PC already shares your plan usage.', '');
+  if (!found) return claudeSays('Claude Code not found', 'bad', 'Install Claude Code on this PC, then check again.', 'Check again');
+  claudeSays('', '', 'Adds a small plugin to Claude Code that saves your plan usage on this PC. It does not read your chats or your login.', 'Connect');
+}
+$('claudeButton').addEventListener('click', async () => {
+  const button = $('claudeButton').textContent;
+  if (button === 'Check again') return showClaude();
+  const on = button === 'Connect';
+  busy = true;
+  claudeSays(on ? 'Connecting…' : 'Disconnecting…', '', '', button);
+  let error = '';
+  try { await invoke('claude_connect', { on }); } catch (e) { error = String(e); }
+  busy = false;
+  await loadData('claude');
+  await showClaude();
+  if (error) claudeSays({ missing: 'Claude Code not found', old: 'Update Claude Code first' }[error] || error, 'bad', '', button);
+});
+setInterval(() => { if (page === 'claude' && !busy && !$('claudeStatus').classList.contains('bad')) loadData('claude'); }, 5e3);
+
 // ---------- Accounts: names are saved when you leave the field, the token after GitLab accepts it ----------
-function say(text, tone = '') { $('status').textContent = text; $('status').className = tone; }
+function say(text, tone = '') { $('status').textContent = text; $('status').className = `status ${tone}`; }
 function showStatus() {
   if (page !== id || form.hidden) return;
   const { data, error } = states[id] || {};

@@ -41,7 +41,7 @@ const Widgets = (() => {
   // ---------- Drawing. b: the space inside the padding (w, h) and the text size (em), in pixels ----------
   const draw = {
     claude({ data }, b, bars) {
-      if (!data) return note('claude', 'No data yet. Open Claude Code once to get started.');
+      if (!data) return note('claude', 'Shows your plan usage from Claude Code. Connect it in <u data-settings>Settings</u>.');
       const limit = kind => {
         const l = data.limits?.find(x => x.kind === kind), reset = l?.resetsAt && new Date(l.resetsAt);
         const over = reset && reset <= new Date();          // past the reset time, no newer reading yet
